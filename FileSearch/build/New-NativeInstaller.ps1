@@ -20,11 +20,11 @@ $tableSourceSha = (Get-FileHash -LiteralPath $tableSource -Algorithm SHA256).Has
 $signer = New-NativeReleaseSigner $PSBoundParameters
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 if ($LASTEXITCODE) { throw 'Run from the SearchTool repository.' }
-$work = (Get-Item -LiteralPath (Join-Path $repo 'work')).FullName
+$work = (Get-Item -LiteralPath (Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build')).FullName
 $workPrefix = $work + [IO.Path]::DirectorySeparatorChar
 $out = [IO.Path]::GetFullPath($Output)
 if (!$out.StartsWith($workPrefix,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $out)) {
-    throw 'Use a fresh installer output under repository work.'
+    throw 'Choose a new installer output under _local/SearchTool/build.'
 }
 if ($Version -cnotmatch '^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})$' -or
     [int]$Matches[1] -gt 255 -or [int]$Matches[2] -gt 255 -or [int]$Matches[3] -gt 65535) {

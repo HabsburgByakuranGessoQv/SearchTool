@@ -15,9 +15,9 @@ $lock = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'component-lock.j
 $transport = $lock.parser.transport
 if ($transport.codec -cne 'jar-template-brotli-v1') { throw 'The compact parser codec is not locked.' }
 $native = $transport.native
-if (!$PackageSource) { $PackageSource = Join-Path $root '.tools/offline-package-source' }
-if (!$NativePackagePath) { $NativePackagePath = Join-Path $root ('.tools/reader-production/' + $native.packageFile) }
-if (!$CacheDirectory) { $CacheDirectory = Join-Path $root '.tools/reader-production/transports' }
+if (!$PackageSource) { $PackageSource = Join-Path (Split-Path -Parent $root) '_local/SearchTool/tools/offline-package-source' }
+if (!$NativePackagePath) { $NativePackagePath = Join-Path (Split-Path -Parent $root) ('_local/SearchTool/tools/reader-production/' + $native.packageFile) }
+if (!$CacheDirectory) { $CacheDirectory = Join-Path (Split-Path -Parent $root) '_local/SearchTool/tools/reader-production/transports' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if (!$BuildDirectory) { $BuildDirectory = Split-Path -Parent $OutputDirectory }
 foreach ($directory in $OutputDirectory, ([IO.Path]::GetFullPath($BuildDirectory)), ([IO.Path]::GetFullPath($CacheDirectory))) {

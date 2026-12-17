@@ -1,6 +1,6 @@
 function Get-NativeReleaseNoticePlan([string]$repo) {
     $roles = [ordered]@{desktop='FileSearch/native/desktop';launcher='FileSearch/native/file-pipeline'}
-    $toolchain = Join-Path $repo '.tools/rust-ui-lab'
+    $toolchain = Join-Path (Split-Path -Parent $repo) '_local/SearchTool/tools/rust-ui-lab'
     $cargo = Join-Path $toolchain 'toolchain/bin/cargo.exe'
     $cargoHome = Join-Path $toolchain 'cargo-home'
     $registry = (Resolve-Path -LiteralPath (Join-Path $cargoHome 'registry/src')).Path + [IO.Path]::DirectorySeparatorChar
@@ -128,7 +128,7 @@ function Write-NativeReleaseNotices($plan,[string]$sources,[string]$destination)
 }
 
 function Write-RustToolchainNotices([string]$repo,[string]$destination) {
-    $docs = Join-Path $repo '.tools/rust-ui-lab/toolchain/share/doc/rust'
+    $docs = Join-Path (Split-Path -Parent $repo) '_local/SearchTool/tools/rust-ui-lab/toolchain/share/doc/rust'
     $sourceFiles = @('COPYRIGHT-library.html') + @(Get-ChildItem -LiteralPath (Join-Path $docs 'licenses') -File |
         Sort-Object Name | ForEach-Object { 'licenses/' + $_.Name })
     if ('licenses/Apache-2.0.txt' -cnotin $sourceFiles -or 'licenses/MIT.txt' -cnotin $sourceFiles) {

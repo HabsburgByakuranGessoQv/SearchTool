@@ -3,7 +3,7 @@
     <Error Condition="!Exists('$(ReaderPayloadRoot)classes\RawDocumentParts.class') or !Exists('$(ReaderPayloadRoot)classes\RawDocumentParts$Sink.class') or !Exists('$(ReaderPayloadRoot)classes\RawDocumentParts$Part.class') or !Exists('$(ReaderPayloadRoot)classes\RawDocumentParts$LimitReached.class') or !Exists('$(ReaderPayloadRoot)classes\RawDocumentPartDecoder.class')" Text="Reader raw document part classes are missing. Run the controlled reader build." />
   </Target>
   <PropertyGroup>
-    <ReaderPayloadRoot Condition="'$(ReaderPayloadRoot)' == ''">$(MSBuildThisFileDirectory)..\..\.tools\reader-production\payload\</ReaderPayloadRoot>
+    <ReaderPayloadRoot Condition="'$(ReaderPayloadRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\_local\SearchTool\tools\reader-production\payload\</ReaderPayloadRoot>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(ReaderPayloadRoot)**\*" Link="reader\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

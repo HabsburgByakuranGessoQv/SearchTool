@@ -14,11 +14,11 @@ for(;$null -ne $workingItem;$workingItem=$workingItem.Parent) {
 }
 $executable=(Get-Item -LiteralPath $FilePath -Force).FullName
 $values=@{
-    TEMP=(Join-Path $base '_temp\d-sss-000')
-    TMP=(Join-Path $base '_temp\d-sss-000')
+    TEMP=(Join-Path $base '_temp\SearchTool')
+    TMP=(Join-Path $base '_temp\SearchTool')
     DOTNET_CLI_HOME=(Join-Path $base '_cache\dotnet-cli')
     NUGET_PACKAGES=(Join-Path $base '_cache\nuget')
-    DOTNET_ROOT=(Join-Path $PSScriptRoot '.tools\dotnet')
+    DOTNET_ROOT=(Join-Path $base '_local/SearchTool/tools/dotnet')
     DOTNET_CLI_TELEMETRY_OPTOUT='1'
     MSBUILDDISABLENODEREUSE='1'
     DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER='1'

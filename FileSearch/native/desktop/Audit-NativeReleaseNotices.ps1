@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NativeReleaseNotices.ps1')
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
-$work = (Resolve-Path -LiteralPath (Join-Path $repo 'work')).Path + [IO.Path]::DirectorySeparatorChar
+$work = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build')).Path + [IO.Path]::DirectorySeparatorChar
 $outputPath = [IO.Path]::GetFullPath($Output)
 if (!$outputPath.StartsWith($work,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $outputPath)) {
     throw 'Use a fresh work output file.'

@@ -19,7 +19,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
-$work=(Resolve-Path (Join-Path $repo 'work')).Path
+$work=(Resolve-Path (Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build')).Path
 $Package=(Resolve-Path -LiteralPath $Package).Path
 $Output=[IO.Path]::GetFullPath($Output)
 if(!$Package.StartsWith($work+'\',[StringComparison]::OrdinalIgnoreCase) -or
@@ -51,7 +51,7 @@ foreach($key in $expected.Keys){
     if((Hash $path) -cne $expected[$key]){throw ('Frozen input differs: '+$key)}
 }
 [IO.Directory]::CreateDirectory($Output)|Out-Null
-$tools=Join-Path $repo '.tools/rust-ui-lab'
+$tools=Join-Path (Split-Path -Parent $repo) '_local/SearchTool/tools/rust-ui-lab'
 $cargo=Join-Path $tools 'toolchain/bin/cargo.exe'
 $saved=@{}
 foreach($name in @('RUSTC','CARGO_HOME','CARGO_NET_OFFLINE','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER',

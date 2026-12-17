@@ -1,10 +1,10 @@
 # 随包文档读取组件
 
-在项目根运行 `pwsh -File FileSearch/reader-worker/build-reader.ps1`。构建使用 `.tools/reader-production/jdk.zip` 和 `.tools/reader-production/payload/tika-app-3.3.3.jar` 中与锁文件摘要一致的本地依赖。运行时由应用直接启动随包的 `reader/jre/bin/javaw.exe`。
+在项目根运行 `pwsh -File FileSearch/reader-worker/build-reader.ps1`。构建使用 `../_local/SearchTool/tools/reader-production/jdk.zip` 和 `../_local/SearchTool/tools/reader-production/payload/tika-app-3.3.3.jar` 中与锁文件摘要一致的本地依赖。运行时由应用直接启动随包的 `reader/jre/bin/javaw.exe`。
 
 构建从锁定的 Temurin 归档提取 `javaw.exe`，在随包副本的 Windows 资源清单中加入进程级 UTF-8 设置，使读取器可在不同 Windows 系统区域设置下处理含中文和空格的路径。交付的启动器是派生文件，由构建清单记录摘要。上游源码和许可证位置见 `component-lock.json`，派生步骤见 `ReaderLauncherManifest.cs`。包含补充平面字符的读取目录由 `classes/reader-bootstrap.jar` 以文件 URI 加载解析器。JVM 启动时仍会安装同一离线防护，Windows 沙箱继续限制子进程与访问范围。
 
-宿主项目导入 `reader-worker.targets`，将 `.tools/reader-production/payload` 中的运行时、JAR、类、许可证和摘要清单复制到输出的 `reader/`。源代码 `src/runtime/DocumentWorker.java` 与 `component-lock.json` 一并保留在源码仓库中；包内 `file-manifest.json` 列出全部构建产物的 SHA256。
+宿主项目导入 `reader-worker.targets`，将 `../_local/SearchTool/tools/reader-production/payload` 中的运行时、JAR、类、许可证和摘要清单复制到输出的 `reader/`。源代码 `src/runtime/DocumentWorker.java` 与 `component-lock.json` 一并保留在源码仓库中；包内 `file-manifest.json` 列出全部构建产物的 SHA256。
 
 运行时采用 Eclipse Temurin OpenJDK 21 的最新实际可用 Windows x64 GA 包并固定摘要。2026-10-23 核查：21.0.13+9 标签已发布，127个资产中没有 Windows 资产；官方 latest Windows API 返回 21.0.12.1+1，因此使用该包制作精简运行时。对应 API 与 release 元数据保存在开发工具目录；不能将旧 Oracle 试验运行时用于交付。更新依赖时须更新锁文件、重建运行时并重跑安全和格式测试。
 

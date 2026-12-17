@@ -96,7 +96,7 @@ def freeze(receipt, trusted, out):
     require(digest(receipt) == trusted, "Untrusted source receipt")
     source = json.loads(receipt.read_text(encoding="utf-8-sig"))
     pe = receipt.parent / "compact/preview.exe"
-    tools = Path(__file__).resolve().parents[3] / ".tools/xz-5.8.4/payload/bin_x86-64"
+    tools = Path(__file__).resolve().parents[4] / "_local/SearchTool/tools/xz-5.8.4/payload/bin_x86-64"
     encoder, decoder = tools / "xz.exe", tools / "xzdec.exe"
     require(digest(encoder) == ENCODER and digest(decoder) == DECODER == source["decoderSha256"],
             "Unexpected XZ tool")

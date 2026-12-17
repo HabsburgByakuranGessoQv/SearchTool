@@ -10,7 +10,7 @@ import zipfile
 
 def install_decoder(destination):
     # Official Windows x64 release; no runtime download or system xz/tar dependency.
-    asset = Path(__file__).resolve().parents[3] / ".tools/xz-5.8.4/xz-5.8.4-windows.zip"
+    asset = Path(__file__).resolve().parents[4] / "_local/SearchTool/tools/xz-5.8.4/xz-5.8.4-windows.zip"
     with asset.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != "f31af7638391ecf286d48bc8555ce6e131691a1c52a9e44303bce57069e9de56":
             raise ValueError("XZ Utils 5.8.4 official Windows asset digest differs.")

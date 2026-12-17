@@ -8,12 +8,12 @@ $signer = New-NativeReleaseSigner $PSBoundParameters
 if (!$NativeHeadless) { throw 'Only the Rust desktop runtime layout is supported.' }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $workspaceRoot = Split-Path -Parent $projectRoot
-$sdk = Join-Path $workspaceRoot '.tools\dotnet\dotnet.exe'
+$sdk = Join-Path (Split-Path -Parent $workspaceRoot) '_local/SearchTool/tools/dotnet/dotnet.exe'
 if (!(Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet -ErrorAction Stop).Source }
 $env:DOTNET_ROOT = Split-Path -Parent $sdk
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
-$usageSections = @((Get-Content -Raw -LiteralPath (Join-Path $projectRoot 'README.md')) -split '(?m)^## 构建和检查', 2)
+$usageSections = @((Get-Content -Raw -LiteralPath (Join-Path $workspaceRoot 'docs/usage/README.md')) -split '(?m)^## 构建和检查', 2)
 if ($usageSections.Length -ne 2 -or [regex]::IsMatch($usageSections[0], '(?i)\b(?:https?://|www\.)')) {
     throw 'User-facing packaged help must be present and contain no web addresses.'
 }
@@ -46,14 +46,14 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 AssertOrdinaryAncestors $destination
 # Use the filesystem spelling when comparing enumerated package files to generated paths.
 $destination = (Get-Item -LiteralPath $destination).FullName
-$feed = Join-Path $workspaceRoot '.tools\offline-package-source'
+$feed = Join-Path (Split-Path -Parent $workspaceRoot) '_local/SearchTool/tools/offline-package-source'
 AssertOrdinaryAncestors $feed
 New-Item -ItemType Directory -Path $feed -Force | Out-Null
 AssertOrdinaryAncestors $feed
 if (@(Get-ChildItem -LiteralPath $feed -Force).Count -ne 0) { throw 'The offline package source must be empty.' }
 # Runtime-specific restore must not replace the ordinary development obj assets.
 # Keep the isolated build evidence; do not delete it or any existing output here.
-$buildRoot = Join-Path (Join-Path $workspaceRoot 'work') ('package-build-' + [Guid]::NewGuid().ToString('N'))
+$buildRoot = Join-Path (Join-Path (Split-Path -Parent $workspaceRoot) '_local/SearchTool/build') ('package-build-' + [Guid]::NewGuid().ToString('N'))
 AssertOrdinaryAncestors $buildRoot
 if (Test-Path -LiteralPath $buildRoot) { throw 'Package build directory already exists.' }
 New-Item -ItemType Directory -Path $buildRoot | Out-Null
@@ -97,8 +97,8 @@ $shippedComponents += [pscustomobject]@{ name = 'zlib'; version = $native.releas
     runtimeVersion = $components.runtimeVersion
     components = $shippedComponents
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $destination 'component-manifest.json') -Encoding utf8
-Copy-Item -LiteralPath (Join-Path $workspaceRoot '.tools\dotnet\LICENSE.txt') -Destination (Join-Path $destination 'DOTNET-LICENSE.txt')
-Copy-Item -LiteralPath (Join-Path $workspaceRoot '.tools\dotnet\ThirdPartyNotices.txt') -Destination (Join-Path $destination 'DOTNET-ThirdPartyNotices.txt')
+Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $workspaceRoot) '_local/SearchTool/tools/dotnet/LICENSE.txt') -Destination (Join-Path $destination 'DOTNET-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $workspaceRoot) '_local/SearchTool/tools/dotnet/ThirdPartyNotices.txt') -Destination (Join-Path $destination 'DOTNET-ThirdPartyNotices.txt')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'build\STORAGE-NOTICE.txt') -Destination (Join-Path $destination 'STORAGE-NOTICE.md')
 $reader = Join-Path $destination 'core\reader'
 $readerManifestPath = Join-Path $reader 'file-manifest.json'

@@ -2,7 +2,7 @@
 param([string]$OutputDirectory = '')
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$toolRoot = Join-Path $projectRoot '.tools/reader-production'
+$toolRoot = Join-Path (Split-Path -Parent $projectRoot) '_local/SearchTool/tools/reader-production'
 $preparedPayload = Join-Path $toolRoot 'payload'
 $payload = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { $preparedPayload }
 $lock = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'component-lock.json') | ConvertFrom-Json

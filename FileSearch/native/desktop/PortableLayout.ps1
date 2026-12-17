@@ -15,7 +15,7 @@ function Read-PortableSource($repo,$path,$digest) {
     Assert-PortableAsset $path $digest
     $original=ReadJson $path
     $root=Split-Path -Parent $path
-    if (!$root.StartsWith((Join-Path $repo 'work\'),[StringComparison]::OrdinalIgnoreCase) -or
+    if (!$root.StartsWith((Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build\'),[StringComparison]::OrdinalIgnoreCase) -or
         $original.kind -cne 'OrdinaryNativePreviewCandidate' -or !$original.sameSource -or !$original.archiveVerified -or
         !$original.productionData -or $original.publisherSigning -or $original.frozenQaRun -or $original.duplicateQaDesktopInImage -or
         $original.portableLayout -or $original.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or

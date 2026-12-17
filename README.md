@@ -2,7 +2,7 @@
 
 Windows x64 本地文件检索工具。按文件名、正文和规则集查找，查看命中位置，导出结果或重开历史任务。
 
-[使用说明](FileSearch/README.md) · [桌面源码](FileSearch/native/desktop/src/main.rs) · [界面布局](FileSearch/native/desktop/ui/main.slint) · [编译和封装](FileSearch/native/README.md)
+[使用说明](docs/usage/README.md) · [桌面源码](FileSearch/native/desktop/src/main.rs) · [界面布局](FileSearch/native/desktop/ui/main.slint) · [编译和封装](docs/README.md)
 
 ## 代码导览
 
@@ -34,4 +34,4 @@ Rust 和 Slint 负责图形界面，Rust 启动器负责校验并加载便携包
 
 使用 Windows x64、PowerShell 7、Rust 1.100.0 和 MSVC，界面使用 Slint 1.19.0。后台使用 .NET SDK 10.0.402。文档解析使用 Temurin 21 和 Apache Tika 3.3.3。封装使用 Python 3.11 或更高版本。
 
-仓库保留源代码、构建脚本、依赖锁、资源和必要的许可声明。离线工具链和运行时需单独准备，具体位置见[编译说明](FileSearch/native/README.md)。
+仓库保留源代码、构建脚本、依赖锁、资源和必要的许可声明。离线工具链和运行时需单独准备，具体位置见[编译说明](docs/README.md)。

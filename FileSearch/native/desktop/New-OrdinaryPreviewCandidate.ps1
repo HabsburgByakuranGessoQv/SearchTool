@@ -23,10 +23,10 @@ $ProgressPreference='SilentlyContinue'
 $signer = New-NativeReleaseSigner $PSBoundParameters
 if ($signer -and !$SameSource) { throw 'Release signing requires the same-source production candidate.' }
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
-$work=Join-Path $repo 'work'
+$work=Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build'
 $output=[IO.Path]::GetFullPath($Output)
 if(!$output.StartsWith($work+'\',[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $output)){
-    throw 'Use a fresh D: work output.'
+    throw 'Choose a new output under _local/SearchTool/build.'
 }
 function Hash($path){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 function ReadJson($path){Get-Content -LiteralPath $path -Raw|ConvertFrom-Json}
@@ -34,7 +34,7 @@ $source=(git -C $repo rev-parse HEAD).Trim()
 if($LASTEXITCODE -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Cannot identify the candidate source'}
 function Confirm-CandidateSource {
     if((git -C $repo rev-parse HEAD).Trim() -cne $source -or
-        @(git -C $repo status --porcelain -- FileSearch dev.ps1 NuGet.Config).Count){
+        @(git -C $repo status --porcelain -- FileSearch docs/usage/README.md dev.ps1 NuGet.Config).Count){
         throw 'Candidate build inputs differ from the selected source commit'
     }
 }
@@ -225,7 +225,7 @@ try {
     Pop-Location
 }
 
-$tools=Join-Path $repo '.tools/rust-ui-lab'
+$tools=Join-Path (Split-Path -Parent $repo) '_local/SearchTool/tools/rust-ui-lab'
 $cargo=Join-Path $tools 'toolchain/bin/cargo.exe'
 $env:RUSTC=Join-Path $tools 'toolchain/bin/rustc.exe'
 $env:CARGO_HOME=Join-Path $tools 'cargo-home'
