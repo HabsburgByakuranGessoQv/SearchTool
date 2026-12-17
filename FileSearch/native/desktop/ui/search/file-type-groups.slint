@@ -1,0 +1,138 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct FileTypeGroupRow {
+    id: string,
+    name: string,
+    suffixes: string,
+}
+
+export component FileTypeGroupsWindow inherits Window {
+    title: "自定义文件类型组";
+    preferred-width: 714px;
+    preferred-height: 401px;
+    min-width: 424px;
+    min-height: 261px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> busy;
+    in property <bool> must-reload;
+    in property <bool> recovery-needs-read;
+    in property <string> status;
+    in property <string> stamp;
+    in property <[FileTypeGroupRow]> baseline;
+    in-out property <[FileTypeGroupRow]> rows;
+    in-out property <int> selected-row: -1;
+    callback add();
+    callback remove();
+    callback edit(int, bool, string);
+    callback save();
+    callback reload();
+    callback recover();
+    callback dismiss();
+
+    private property <color> text-color: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #61748a;
+    private property <color> line: root.dark ? #3b4656 : #dce3ed;
+    private property <color> band: root.dark ? #2c3848 : #f3f5f9;
+    private property <color> selected: root.dark ? #304663 : #e6f0fc;
+    private property <bool> editable: !root.busy && !root.must-reload;
+    background: root.dark ? #212b39 : #ffffff;
+
+    public function focus-editor() { if root.editable { add-button.focus(); } else { reload-button.focus(); } }
+    public function scroll-to-row(index: int) {
+        if index * 33px < -table-scroll.content-y {
+            table-scroll.content-y = -index * 33px;
+        } else if (index + 1) * 33px > table-scroll.visible-height - table-scroll.content-y {
+            table-scroll.content-y = min(0px, table-scroll.visible-height - (index + 1) * 33px);
+        }
+    }
+
+    FocusScope {
+        width: root.width;
+        height: root.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        key-pressed(event) => {
+            if event.text == Key.Return && root.editable { root.save(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            Text { text: "自定义文件类型组"; height: 22px; font-size: 16px; font-weight: 650; color: root.text-color; vertical-alignment: center; }
+            Text {
+                text: "后缀用逗号或空格分开，例如 txt, .pdf, *.docx；句点表示无后缀。保存后可在查找类型中选择，不改变历史任务，也不代表正文格式支持。";
+                color: root.muted; wrap: word-wrap;
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                add-button := Button { text: "新增组"; enabled: root.editable && root.rows.length < 32; clicked => { root.add(); } }
+                Button { text: "移除组"; enabled: root.editable && root.selected-row >= 0; clicked => { root.remove(); } }
+                reload-button := Button { text: "重新读取"; enabled: !root.busy; clicked => { root.reload(); } }
+                Button { text: "保留副本并恢复空组…"; enabled: !root.busy && root.must-reload && !root.recovery-needs-read; clicked => { root.recover(); } }
+                Rectangle { horizontal-stretch: 1; min-width: 0px; }
+            }
+            Rectangle {
+                border-width: 1px; border-color: root.line;
+                min-height: 60px; vertical-stretch: 1;
+                accessible-role: groupbox; accessible-label: "自定义文件类型组，名称与后缀";
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 27px; spacing: 4px;
+                        Rectangle {
+                            width: 150px; background: root.band;
+                            Text { x: 8px; height: parent.height; text: "名称"; color: root.text-color; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1; background: root.band;
+                            Text { x: 8px; height: parent.height; text: "后缀"; color: root.text-color; vertical-alignment: center; }
+                        }
+                    }
+                    table-scroll := ScrollView {
+                        vertical-stretch: 1; min-height: 0px;
+                        content-width: self.visible-width;
+                        content-height: root.rows.length * 33px;
+                        horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            width: table-scroll.visible-width;
+                            height: root.rows.length * 33px;
+                            for row[index] in root.rows : Rectangle {
+                                height: 33px;
+                                background: root.selected-row == index ? root.selected : transparent;
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    LineEdit {
+                                        width: 150px; height: 32px;
+                                        accessible-label: "名称";
+                                        text: row.name;
+                                        enabled: root.editable;
+                                        changed has-focus => { if self.has-focus { root.selected-row = index; root.scroll-to-row(index); } }
+                                        edited(value) => { root.edit(index, true, value); }
+                                    }
+                                    LineEdit {
+                                        min-width: 0px; height: 32px; horizontal-stretch: 1;
+                                        accessible-label: "后缀";
+                                        text: row.suffixes;
+                                        enabled: root.editable;
+                                        changed has-focus => { if self.has-focus { root.selected-row = index; root.scroll-to-row(index); } }
+                                        edited(value) => { root.edit(index, false, value); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.status != "" : Text { text: root.status; color: root.muted; wrap: word-wrap; accessible-live-region: polite; }
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "关闭"; width: 80px; clicked => { root.dismiss(); } }
+                Button { text: "保存"; width: 80px; primary: true; enabled: root.editable; clicked => { root.save(); } }
+            }
+        }
+    }
+}

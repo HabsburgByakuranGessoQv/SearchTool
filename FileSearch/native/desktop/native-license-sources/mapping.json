@@ -1,0 +1,184 @@
+[
+  {
+    "crate": "accesskit-0.25.2",
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "files": [
+      {
+        "path": "accesskit-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "62C7A1E35F56406896D7AA7CA52D0CC0D272AC022B5D2796E7D6905DB8A3636A"
+      },
+      {
+        "path": "accesskit-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "23F18E03DC49DF91622FE2A76176497404E46CED8A715D9D2B67A7446571CCA3"
+      },
+      {
+        "path": "accesskit-Chromium-BSD.txt",
+        "upstreamPath": "LICENSE.chromium",
+        "sha256": "845022E0C1DB1ABB41A6BA4CD3C4B674EC290F3359D9D3C78AE558D4C0ED9308"
+      }
+    ]
+  },
+  {
+    "crate": "accesskit_consumer-0.39.2",
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "files": [
+      {
+        "path": "accesskit-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "62C7A1E35F56406896D7AA7CA52D0CC0D272AC022B5D2796E7D6905DB8A3636A"
+      },
+      {
+        "path": "accesskit-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "23F18E03DC49DF91622FE2A76176497404E46CED8A715D9D2B67A7446571CCA3"
+      },
+      {
+        "path": "accesskit-Chromium-BSD.txt",
+        "upstreamPath": "LICENSE.chromium",
+        "sha256": "845022E0C1DB1ABB41A6BA4CD3C4B674EC290F3359D9D3C78AE558D4C0ED9308"
+      }
+    ]
+  },
+  {
+    "crate": "accesskit_windows-0.35.2",
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "files": [
+      {
+        "path": "accesskit-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "62C7A1E35F56406896D7AA7CA52D0CC0D272AC022B5D2796E7D6905DB8A3636A"
+      },
+      {
+        "path": "accesskit-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "23F18E03DC49DF91622FE2A76176497404E46CED8A715D9D2B67A7446571CCA3"
+      },
+      {
+        "path": "accesskit-Chromium-BSD.txt",
+        "upstreamPath": "LICENSE.chromium",
+        "sha256": "845022E0C1DB1ABB41A6BA4CD3C4B674EC290F3359D9D3C78AE558D4C0ED9308"
+      }
+    ]
+  },
+  {
+    "crate": "accesskit_winit-0.34.2",
+    "repository": "https://github.com/AccessKit/accesskit",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "files": [
+      {
+        "path": "accesskit-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "62C7A1E35F56406896D7AA7CA52D0CC0D272AC022B5D2796E7D6905DB8A3636A"
+      }
+    ]
+  },
+  {
+    "crate": "clipboard-win-5.4.3",
+    "repository": "https://github.com/DoumanAsh/clipboard-win",
+    "commit": "ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
+    "files": [
+      {
+        "path": "clipboard-win-BSL-1.0.txt",
+        "upstreamPath": "LICENSE",
+        "sha256": "C9BFF75738922193E67FA726FA225535870D2AA1059F91452C411736284AD566"
+      }
+    ]
+  },
+  {
+    "crate": "lyon_algorithms-1.0.22",
+    "repository": "https://github.com/nical/lyon",
+    "commit": "db98d26a1a90076a7a894262dcb51117eef643c8",
+    "files": [
+      {
+        "path": "lyon-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "216486F29671A4262EFE32AF6D84A75BEF398127F8C5F369B5C8305983887A06"
+      },
+      {
+        "path": "lyon-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "80F275E90D799911ED3830A7F242A2EF5A4ADE2092FE0AA07BFB2D2CF2F2B95E"
+      }
+    ]
+  },
+  {
+    "crate": "lyon_extra-1.1.0",
+    "repository": "https://github.com/nical/lyon",
+    "commit": "56219c95c658d4f39de7b190d98e57d5773ba241",
+    "files": [
+      {
+        "path": "lyon-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "216486F29671A4262EFE32AF6D84A75BEF398127F8C5F369B5C8305983887A06"
+      },
+      {
+        "path": "lyon-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "80F275E90D799911ED3830A7F242A2EF5A4ADE2092FE0AA07BFB2D2CF2F2B95E"
+      }
+    ]
+  },
+  {
+    "crate": "lyon_geom-1.0.20",
+    "repository": "https://github.com/nical/lyon",
+    "commit": "db98d26a1a90076a7a894262dcb51117eef643c8",
+    "files": [
+      {
+        "path": "lyon-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "216486F29671A4262EFE32AF6D84A75BEF398127F8C5F369B5C8305983887A06"
+      },
+      {
+        "path": "lyon-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "80F275E90D799911ED3830A7F242A2EF5A4ADE2092FE0AA07BFB2D2CF2F2B95E"
+      }
+    ]
+  },
+  {
+    "crate": "lyon_path-1.0.19",
+    "repository": "https://github.com/nical/lyon",
+    "commit": "56219c95c658d4f39de7b190d98e57d5773ba241",
+    "files": [
+      {
+        "path": "lyon-Apache-2.0.txt",
+        "upstreamPath": "LICENSE-APACHE",
+        "sha256": "216486F29671A4262EFE32AF6D84A75BEF398127F8C5F369B5C8305983887A06"
+      },
+      {
+        "path": "lyon-MIT.txt",
+        "upstreamPath": "LICENSE-MIT",
+        "sha256": "80F275E90D799911ED3830A7F242A2EF5A4ADE2092FE0AA07BFB2D2CF2F2B95E"
+      }
+    ]
+  },
+  {
+    "crate": "rspolib-0.1.2",
+    "repository": "https://github.com/mondeja/rspolib",
+    "commit": "8170d99ebad29d894712ccb3dc6d0be2198d3055",
+    "files": [
+      {
+        "path": "rspolib-MIT.txt",
+        "upstreamPath": "LICENSE",
+        "sha256": "4FE9B5FCE8FD028261959D039D19EF66182BE088AB48FFA97DBEAEF7B35E39C3"
+      }
+    ]
+  },
+  {
+    "crate": "taffy-0.15.1",
+    "repository": "https://github.com/DioxusLabs/taffy",
+    "commit": "0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a",
+    "files": [
+      {
+        "path": "taffy-MIT.txt",
+        "upstreamPath": "LICENSE",
+        "sha256": "F97DAF1A0124413DCCF399A4E6626B4B74ACD05282F80B6D64AC82225650B77A"
+      }
+    ]
+  }
+]

@@ -1,0 +1,623 @@
+import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+
+// Physical lines remain stable across filtering. All offsets refer to the same UTF-8 document.
+export struct ImportLine { number: int, content: string, summary: string, hint: string, reason: string, settings: bool, prefix: string, mark: string, precise: bool, offset: int, start: int, end: int }
+
+// Reserve the solid accent button for saving. Views are quiet navigation tabs.
+component ViewTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback activate();
+    height: 32px; border-radius: 4px;
+    background: root.current ? Palette.selection-background.transparentize(0.85) :
+        hit.has-hover ? Palette.foreground.transparentize(0.95) : transparent;
+    border-width: key.has-focus ? 1px : 0px; border-color: Palette.selection-background;
+    accessible-role: button; accessible-label: root.text;
+    accessible-checked: root.current; accessible-checkable: true;
+    accessible-action-default => { root.activate(); }
+    Text {
+        text: root.text; color: Palette.foreground;
+        font-size: 14px; font-weight: root.current ? 600 : 400;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+    hit := TouchArea { clicked => { root.activate(); } }
+    key := FocusScope {
+        width: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) && !e.modifiers.alt {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component ImportContent inherits Rectangle {
+    in property <[ImportLine]> lines;
+    in property <[ImportLine]> issues;
+    in property <string> content;
+    in property <bool> editable;
+    in property <bool> has-hints;
+    in-out property <bool> full;
+    in-out property <int> selected;
+    in property <bool> checked;
+    in property <bool> passed;
+    out property <bool> editing: root.edit-number > 0;
+    out property <bool> composing: raw.preedit-text != "" || cell.preedit-text != "";
+    out property <bool> filtered: root.only-issues && !root.full;
+    callback change(int, string);
+    callback history(bool);
+    callback edit-line(int,bool);
+    callback can-paste-line() -> bool;
+    callback options();
+    callback search(string, string, int, int, int);
+    // false: byte offset to row index. true: lower bound of physical number in issues.
+    callback line-index(int, bool) -> int;
+
+    min-height: 0px;
+    min-width: 0px;
+    vertical-stretch: 1;
+    clip: true;
+    private property <bool> only-issues;
+    private property <[ImportLine]> shown: root.filtered ? root.issues : root.lines;
+    private property <int> edit-number;
+    private property <int> edit-index;
+    private property <string> before;
+    private property <int> anchor;
+    private property <int> cursor;
+    private property <int> saved-line;
+    private property <bool> finding;
+    private property <bool> replacing;
+    private property <length> row-height: max(32px, ceil(probe.preferred-height / 1px) * 1px + 10px);
+    private property <length> gutter: root.lines.length > 9999 ? 62px : 49px;
+    private property <length> hint-width: root.width >= 520px ? 168px : 108px;
+    private property <brush> rule: Palette.foreground.transparentize(0.83);
+    private property <brush> subtle: Palette.foreground.transparentize(0.23);
+    private property <brush> tint: Palette.selection-background.transparentize(0.86);
+
+    probe := Text { visible: false; text: "输入 Ag"; font-size: 14px; }
+    original := Text {
+        visible: false; font-size: 14px;
+        text: root.selected > 0 && root.selected <= root.lines.length ? root.lines[root.selected - 1].content : "";
+    }
+
+    function display-index(n: int) -> int {
+        return root.filtered ? root.line-index(n, true) : max(0, n - 1);
+    }
+    function remember() {
+        if raw.has-focus && !root.composing && root.full {
+            root.anchor = raw.anchor-position-byte-offset;
+            root.cursor = raw.cursor-position-byte-offset;
+            root.saved-line = root.line-index(root.cursor, false) + 1;
+            root.selected = root.saved-line;
+        }
+    }
+    function reveal-range(a: int, b: int) {
+        root.anchor = a;
+        root.cursor = b;
+        raw.focus();
+        raw.set-selection-offsets(a, b);
+        root.remember();
+    }
+    public function finish() {
+        if !root.editing || root.composing { return; }
+        let n = root.edit-number;
+        root.edit-number = 0;
+        if cell.text != root.before { root.change(n, cell.text); }
+        root.before = "";
+    }
+    public function cancel() -> bool {
+        if root.composing { return true; }
+        if root.editing {
+            root.edit-number = 0;
+            root.before = "";
+            grid.focus();
+            return true;
+        }
+        if root.finding {
+            root.finding = false;
+            if root.full { root.reveal-range(root.anchor, root.cursor); }
+            else { grid.focus(); }
+            return true;
+        }
+        return false;
+    }
+    public function locate(number: int) {
+        if root.composing { return; }
+        root.finish();
+        if root.lines.length == 0 { return; }
+        let n = clamp(number, 1, root.lines.length);
+        root.selected = n;
+        if root.full {
+            let line = root.lines[n - 1];
+            if raw.text != root.content { raw.text = root.content; }
+            if line.hint != "" && line.start >= line.offset && line.end >= line.start {
+                root.reveal-range(line.start, line.end);
+            } else { root.reveal-range(line.offset, line.offset); }
+        } else {
+            let i = root.display-index(n);
+            if root.filtered && (i >= root.issues.length || root.issues[i].number != n) { root.only-issues = false; }
+            grid.focus();
+            listing.ensure-row-visible(root.display-index(n), ScrollBehavior.instant);
+        }
+    }
+    public function select-range(number: int, start: int, end: int) {
+        if root.composing { return; }
+        root.finish();
+        root.selected = number;
+        root.full = true;
+        root.only-issues = false;
+        if raw.text != root.content { raw.text = root.content; }
+        root.reveal-range(start, end);
+    }
+    function switch-view(as-text: bool) {
+        if root.composing { return; }
+        root.finish();
+        root.full = as-text;
+        root.only-issues = false;
+        if !as-text { root.finding = false; }
+        if as-text && root.saved-line == root.selected && root.saved-line > 0 && raw.text == root.content {
+            root.reveal-range(root.anchor, root.cursor);
+        } else { root.locate(root.selected); }
+    }
+    function step-issue(delta: int) {
+        root.finish();
+        let size = root.issues.length;
+        if size == 0 || root.composing { return; }
+        let i = root.line-index(root.selected, true);
+        let same = i < size && root.issues[i].number == root.selected;
+        let j = delta < 0 ? (i == 0 ? size - 1 : i - 1) : i + (same ? 1 : 0);
+        root.locate(root.issues[j >= size ? 0 : j].number);
+    }
+    public function focus-source() {
+        root.only-issues = false;
+        root.finding = false;
+        root.saved-line = 0;
+        viewport.content-x = 0px;
+        viewport.content-y = 0px;
+        if root.full { raw.focus(); } else { grid.focus(); }
+    }
+    public function return-to-line() {
+        if root.full { root.locate(root.selected); } else { grid.focus(); }
+    }
+    public function begin-edit() { root.start-edit(false); }
+    function start-edit(paste: bool) {
+        if !root.editable || root.composing || root.editing { return; }
+        if root.full { raw.focus(); return; }
+        if root.shown.length == 0 { return; }
+        let i = clamp(root.display-index(root.selected), 0, root.shown.length - 1);
+        let item = root.shown[i];
+        root.selected = item.number;
+        listing.ensure-row-visible(i, ScrollBehavior.instant);
+        if paste && !root.can-paste-line() { return; }
+        if item.hint != "" || original.preferred-width > listing.visible-width - root.gutter - 16px {
+            root.edit-line(item.number,paste);
+            return;
+        }
+        root.edit-index = i;
+        root.before = item.content;
+        cell.x = 8px;
+        cell.text = item.content;
+        root.edit-number = item.number;
+        cell.focus();
+        cell.select-all();
+        if paste { cell.paste(); }
+    }
+    public function find(replace: bool) {
+        if root.composing { return; }
+        if !root.full { root.switch-view(true); }
+        root.replacing = replace;
+        root.finding = true;
+        needle.focus();
+        needle.select-all();
+    }
+    function run-search(action: int) {
+        if needle.text != "" && (action < 2 || root.editable) && !root.composing {
+            root.search(needle.text, replacement.text, action, root.anchor, root.cursor);
+        }
+    }
+    init => { raw.text = root.content; }
+    changed content => {
+        if raw.text != root.content && !root.composing {
+            raw.text = root.content;
+            root.saved-line = 0;
+        }
+    }
+    changed issues => {
+        if root.filtered && !root.editing && root.issues.length > 0 {
+            let i = min(root.line-index(root.selected, true), root.issues.length - 1);
+            root.selected = root.issues[i].number;
+            listing.ensure-row-visible(i, ScrollBehavior.instant);
+        } else if root.filtered && root.checked && root.passed && root.issues.length == 0 {
+            root.only-issues = false;
+            listing.ensure-row-visible(root.display-index(root.selected), ScrollBehavior.instant);
+        }
+    }
+    changed visible => {
+        if !root.visible {
+            root.finding = false;
+            root.only-issues = false;
+            root.saved-line = 0;
+        }
+    }
+
+    FocusScope {
+        capture-key-pressed(e) => {
+            if root.composing || e.modifiers.alt || e.modifiers.meta { return reject; }
+            if e.text == Key.Escape {
+                if root.cancel() { return accept; }
+            }
+            if e.text == Key.Return && e.modifiers.control && !root.editing &&
+                root.selected > 0 && root.selected <= root.lines.length && root.lines[root.selected - 1].hint != "" {
+                root.edit-line(root.selected,false);
+                return accept;
+            }
+            if e.modifiers.control {
+                if e.text == "f" || e.text == "F" { root.find(false); return accept; }
+                if e.text == "h" || e.text == "H" { root.find(true); return accept; }
+                if !root.editing && !needle.has-focus && !replacement.has-focus {
+                    let redo = e.text == "y" || e.text == "Y";
+                    if redo || e.text == "z" || e.text == "Z" {
+                        if root.editable { root.history(redo || e.modifiers.shift); }
+                        return accept;
+                    }
+                }
+            }
+            if e.text == Key.F3 {
+                if root.finding { root.run-search(e.modifiers.shift ? 0 : 1); }
+                else { root.step-issue(e.modifiers.shift ? -1 : 1); }
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            height: 32px; width: parent.width; y: 0px; spacing: 4px;
+            ViewTab {
+                text: "列表"; width: 52px; current: !root.full;
+                activate => { root.switch-view(false); }
+            }
+            ViewTab {
+                text: "全文"; width: 52px; current: root.full;
+                activate => { root.switch-view(true); }
+            }
+            if root.has-hints || root.filtered: CheckBox {
+                checked: root.filtered;
+                text: root.checked && root.issues.length > 0 ? "只看待确认 (" + root.issues.length + ")" : "只看待确认";
+                enabled: !root.composing;
+                toggled => {
+                    root.finish();
+                    root.finding = false;
+                    root.full = false;
+                    root.only-issues = self.checked;
+                    if root.filtered && root.issues.length > 0 {
+                        let i = root.line-index(root.selected, true);
+                        root.locate(root.issues[min(i, root.issues.length - 1)].number);
+                    } else { root.locate(root.selected); }
+                }
+            }
+            if root.issues.length > 1 && root.width >= 520px: Button {
+                width: 32px; text: "↑"; accessible-label: "上一个待确认项";
+                clicked => { root.step-issue(-1); }
+                Tooltip { text: @markdown("上一个待确认项（Shift+F3）"); }
+            }
+            if root.issues.length > 1 && root.width >= 520px: Button {
+                width: 32px; text: "↓"; accessible-label: "下一个待确认项";
+                clicked => { root.step-issue(1); }
+                Tooltip { text: @markdown("下一个待确认项（F3）"); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.full && root.width >= 410px : Button {
+                text: "编辑"; enabled: root.editable && root.shown.length > 0 && !root.composing;
+                clicked => { root.begin-edit(); }
+                Tooltip { text: @markdown("编辑所选行（F2）"); }
+            }
+            if root.full && root.selected > 0 && root.selected <= root.lines.length && root.lines[root.selected - 1].hint != "" && root.width >= 530px: Button {
+                text: "查看并修改";
+                clicked => { root.edit-line(root.selected,false); }
+            }
+            Button {
+                width: root.width < 440px ? 52px : 84px;
+                text: root.width < 440px ? "查找" : "查找替换";
+                clicked => { if root.finding { root.cancel(); } else { root.find(false); } }
+            }
+        }
+
+        HorizontalLayout {
+            visible: root.finding; x: 0px; y: 36px; width: root.width; height: 32px; spacing: 4px;
+            needle := LineEdit {
+                accessible-label: "查找全文"; placeholder-text: "查找全文"; horizontal-stretch: 1;
+                accepted => { root.run-search(1); }
+            }
+            Button { width: 32px; text: "↑"; accessible-label: "上一处"; enabled: needle.text != ""; clicked => { root.run-search(0); } }
+            Button { width: 32px; text: "↓"; accessible-label: "下一处"; enabled: needle.text != ""; clicked => { root.run-search(1); } }
+            Button { width: 54px; text: "替换"; checked: root.replacing; enabled: root.editable; clicked => { root.replacing = !root.replacing; if root.replacing { replacement.focus(); } } }
+            Button { width: 32px; text: "×"; accessible-label: "关闭查找"; clicked => { root.cancel(); } }
+        }
+        HorizontalLayout {
+            visible: root.finding && root.replacing; x: 0px; y: 72px; width: root.width; height: 32px; spacing: 4px;
+            replacement := LineEdit {
+                accessible-label: "替换为"; placeholder-text: "替换为"; horizontal-stretch: 1;
+                accepted => { root.run-search(2); }
+            }
+            Button { text: "替换"; enabled: root.editable && needle.text != ""; clicked => { root.run-search(2); } }
+            Button { text: "全部替换"; enabled: root.editable && needle.text != ""; clicked => { root.run-search(3); } }
+        }
+
+        panel := Rectangle {
+            x: 0px; y: 36px + (root.finding ? (root.replacing ? 72px : 36px) : 0px);
+            width: root.width; height: max(0px, root.height - self.y);
+            clip: true; border-width: 1px; border-radius: 4px;
+            border-color: grid.has-focus || raw.has-focus ? Palette.selection-background : root.rule;
+            background: Palette.background;
+            grid := FocusScope {
+                visible: !root.full;
+                x: 1px; y: 1px; width: parent.width - 2px; height: max(0px, parent.height - 2px);
+                key-pressed(e) => {
+                    if root.editing || e.modifiers.alt || e.modifiers.meta { return reject; }
+                    if (e.modifiers.control && (e.text == "v" || e.text == "V")) || (e.modifiers.shift && e.text == Key.Insert) {
+                        root.start-edit(true);
+                        return accept;
+                    }
+                    if e.modifiers.control { return reject; }
+                    if e.text == Key.F2 || e.text == Key.Return { root.begin-edit(); return accept; }
+                    let page = max(1, floor(listing.visible-height / root.row-height));
+                    let n = root.shown.length;
+                    let step = e.text == Key.UpArrow ? -1 : e.text == Key.DownArrow ? 1 :
+                        e.text == Key.Home ? -n : e.text == Key.End ? n :
+                        e.text == Key.PageDown ? page : e.text == Key.PageUp ? -page : 0;
+                    if step == 0 || n == 0 { return reject; }
+                    let i = root.selected > 0 ? clamp(root.display-index(root.selected) + step, 0, n - 1) : 0;
+                    root.locate(root.shown[i].number);
+                    return accept;
+                }
+                listing := ListView {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    accessible-label: "导入条件，按 F2 或双击修改";
+                    horizontal-scrollbar-policy: always-off;
+                    for item[i] in root.shown : Rectangle {
+                        height: root.row-height;
+                        background: item.number == root.selected ? root.tint : hit.has-hover ? Palette.foreground.transparentize(0.95) : transparent;
+                        accessible-role: list-item;
+                        accessible-label: "第 " + item.number + " 行 " + item.content + (item.hint == "" ? "" : "，" + item.hint);
+                        accessible-item-selected: item.number == root.selected;
+                        accessible-item-selectable: true;
+                        accessible-action-default => { root.locate(item.number); root.begin-edit(); }
+                        Rectangle {
+                            x: 0px; width: root.gutter; height: parent.height;
+                            background: Palette.foreground.transparentize(0.96);
+                            Text {
+                                x: 2px; width: parent.width - 10px; height: parent.height;
+                                text: item.number; color: root.subtle; font-size: 14px;
+                                horizontal-alignment: right; vertical-alignment: center;
+                            }
+                            if item.hint != "": Rectangle {
+                                width: 3px; height: parent.height - 10px; x: 0px;
+                                background: Palette.selection-background;
+                            }
+                        }
+                        // 短条件的提示共用左侧起点，长条件按字形宽度让出位置。
+                        property <length> hint-x: min(self.width - root.hint-width, max(root.gutter + 194px, words.x + words.preferred-width + 16px));
+                        words := Text {
+                            x: root.gutter + 8px; height: parent.height;
+                            width: max(0px, (item.hint == "" ? parent.width : parent.hint-x) - self.x - 8px);
+                            text: item.summary != "" && item.hint == "" ? item.summary : item.content;
+                            font-size: 14px; color: Palette.foreground;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        hit := TouchArea {
+                            x: 0px; width: parent.width;
+                            height: parent.height;
+                            clicked => { root.locate(item.number); }
+                            double-clicked => { root.locate(item.number); root.begin-edit(); }
+                            Tooltip { Text { text: item.content; max-width: 540px; wrap: char-wrap; } }
+                        }
+                        if item.hint != "" : Rectangle {
+                            x: parent.hint-x; width: root.hint-width;
+                            height: parent.height;
+                            accessible-role: button;
+                            accessible-label: item.hint + "，查看并修改";
+                            accessible-action-default => { root.locate(item.number); root.edit-line(item.number,false); }
+                            Text {
+                                x: 4px; width: parent.width - 8px; height: parent.height;
+                                text: root.hint-width > 120px ? item.hint + "  ›" : "查看并修改  ›";
+                                overflow: elide; vertical-alignment: center; color: root.subtle;
+                                horizontal-alignment: left; font-size: 14px;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.locate(item.number); root.edit-line(item.number,false); }
+                                Tooltip { Text { text: item.hint; max-width: 440px; wrap: char-wrap; } }
+                            }
+                        }
+                    }
+                }
+                if root.filtered && root.issues.length == 1 && grid.height > root.row-height + 70px : Rectangle {
+                    x: 1px; y: root.row-height;
+                    width: parent.width - 2px; height: parent.height - self.y;
+                    background: Palette.background;
+                    property <ImportLine> detail: root.issues[0];
+                    VerticalLayout {
+                        padding: 10px; spacing: 6px;
+                        HorizontalLayout {
+                            height: 32px; spacing: 8px;
+                            Text { text: "第 " + root.selected + " 行原文"; font-weight: 600; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            if root.issues[0].settings : Button { text: "匹配选项"; clicked => { root.options(); } }
+                            Button { text: "查看并修改"; enabled: root.editable; clicked => { root.begin-edit(); } }
+                        }
+                        ScrollView {
+                            horizontal-scrollbar-policy: always-off;
+                            vertical-stretch: 1; min-height: 0px;
+                            content-width: self.visible-width;
+                            VerticalLayout {
+                                alignment: start; spacing: 8px; padding-right: 8px;
+                                Text {
+                                    color: Palette.foreground; wrap: char-wrap; line-height-factor: 1.25;
+                                    text: root.issues[0].content;
+                                    TouchArea { double-clicked => { root.begin-edit(); } }
+                                }
+                                Text { text: "需要确认"; font-weight: 600; color: Palette.foreground; }
+                                Text { text: root.issues[0].reason; wrap: char-wrap; color: Palette.foreground; }
+                            }
+                        }
+                    }
+                }
+                if root.filtered && root.shown.length == 0: Text {
+                    color: root.subtle;
+                    text: !root.checked ? "正在检查第 " + root.selected + " 行…" :
+                        root.passed ? "这份词表已通过检查。" : "请查看词表提示，或取消勾选“只看待确认”。";
+                    horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+                }
+
+                // Keep the active cell outside the recycled list rows.
+                Rectangle {
+                    visible: root.editing;
+                    x: root.gutter; y: listing.content-y + root.edit-index * root.row-height;
+                    width: max(0px, listing.visible-width - self.x); height: root.row-height;
+                    border-width: 1px; border-radius: 3px;
+                    border-color: Palette.selection-background; background: Palette.background;
+                    clip: true;
+                    ContextMenuArea {
+                        Menu {
+                            MenuItem { title: "撤销"; activated => { cell.undo(); } }
+                            MenuItem { title: "重做"; activated => { cell.redo(); } }
+                            MenuSeparator { }
+                            MenuItem { title: "剪切"; enabled: cell.has-selection; activated => { cell.cut(); } }
+                            MenuItem { title: "复制"; enabled: cell.has-selection; activated => { cell.copy(); } }
+                            MenuItem { title: "粘贴"; activated => { if root.can-paste-line() { cell.paste(); } } }
+                            MenuItem { title: "全选"; activated => { cell.select-all(); } }
+                        }
+                    cell := TextInput {
+                        x: 8px; width: max(0px, parent.width - 16px); height: parent.height;
+                        font-size: 14px; color: Palette.foreground; vertical-alignment: center;
+                        selection-background-color: Palette.selection-background;
+                        selection-foreground-color: Palette.selection-foreground;
+                        accessible-label: "修改第 " + root.edit-number + " 行";
+                        single-line: false;
+                        read-only: !root.editable;
+                        changed has-focus => { if !self.has-focus && root.editing { root.finish(); } }
+                        key-pressed(e) => {
+                            if root.composing { return reject; }
+                            if e.text == Key.Return {
+                                root.finish();
+                                grid.focus();
+                                return accept;
+                            }
+                            if (e.modifiers.control && (e.text == "v" || e.text == "V")) || (e.modifiers.shift && e.text == Key.Insert) {
+                                if root.can-paste-line() { self.paste(); }
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        cursor-position-changed(pos) => {
+                            if pos.x + self.x < 8px { self.x = 8px - pos.x; }
+                            else if pos.x + self.x > parent.width - 8px { self.x = min(8px, parent.width - 8px - pos.x); }
+                        }
+                    }
+                    }
+                }
+            }
+
+            document := Rectangle {
+                visible: root.full;
+                x: 1px; y: 1px; width: parent.width - 2px; height: max(0px, parent.height - 2px);
+                clip: true;
+                private property <length> pitch: max(14px, raw.preferred-height / max(1, root.lines.length));
+                private property <int> first: max(0, floor(-viewport.content-y / self.pitch));
+                Rectangle {
+                    x: 0px; y: 0px; width: root.gutter; height: parent.height;
+                    background: Palette.foreground.transparentize(0.96);
+                    clip: true;
+                    for j in max(0, min(root.lines.length - document.first, ceil(viewport.visible-height / document.pitch) + 1)) : Rectangle {
+                        property <int> idx: j + document.first;
+                        property <ImportLine> entry: root.lines[self.idx];
+                        x: 0px; y: 5px + self.idx * document.pitch + viewport.content-y;
+                        width: root.gutter; height: document.pitch;
+                        background: self.entry.number == root.selected ? root.tint : transparent;
+                        Text {
+                            x: 0px; width: parent.width - 8px; height: parent.height;
+                            text: parent.entry.number; font-size: 14px; color: root.subtle;
+                            horizontal-alignment: right; vertical-alignment: center;
+                        }
+                        if self.entry.hint != "": Rectangle {
+                            x: 0px; width: 3px; height: parent.height;
+                            background: Palette.selection-background;
+                        }
+                        TouchArea {
+                            clicked => { root.locate(parent.entry.number); }
+                            double-clicked => { if parent.entry.hint != "" { root.edit-line(parent.entry.number,false); } }
+                            Tooltip { Text { text: root.lines[j + document.first].hint; max-width: 420px; wrap: char-wrap; } }
+                        }
+                    }
+                }
+                ContextMenuArea {
+                    x: root.gutter; y: 0px; width: max(0px, parent.width - self.x); height: parent.height;
+                    Menu {
+                        MenuItem { title: "撤销"; enabled: root.editable; activated => { root.history(false); } }
+                        MenuItem { title: "重做"; enabled: root.editable; activated => { root.history(true); } }
+                        MenuSeparator { }
+                        MenuItem { title: "剪切"; enabled: root.editable && raw.has-selection; activated => { raw.cut(); } }
+                        MenuItem { title: "复制"; enabled: raw.has-selection; activated => { raw.copy(); } }
+                        MenuItem { title: "粘贴"; enabled: root.editable; activated => { raw.paste(); } }
+                        MenuItem { title: "全选"; activated => { raw.select-all(); } }
+                        MenuSeparator { }
+                        MenuItem { title: "查找…"; activated => { root.find(false); } }
+                        MenuItem { title: "替换…"; enabled: root.editable; activated => { root.find(true); } }
+                    }
+                    viewport := ScrollView {
+                        x: 8px; y: 5px; width: max(0px, parent.width - 12px); height: max(0px, parent.height - 10px);
+                        content-width: max(self.visible-width, raw.preferred-width + 3px);
+                        content-height: max(self.visible-height, raw.preferred-height + 2px);
+                        // 只为可见的、已核实的范围绘制底色。字号、滚动和原文共用同一坐标系。
+                        for k in root.full && !root.composing && root.has-hints && raw.text == root.content ?
+                            max(0, min(root.lines.length - document.first, ceil(viewport.visible-height / document.pitch) + 1)) : 0 : Rectangle {
+                            property <int> physical-index: k + document.first;
+                            property <ImportLine> info: root.lines[self.physical-index];
+                            x: 0px; y: self.physical-index * document.pitch;
+                            width: viewport.content-width; height: document.pitch;
+                            if self.info.precise : Rectangle {
+                                property <ImportLine> span: parent.info;
+                                x: before.preferred-width; y: 0px;
+                                width: max(3px, portion.preferred-width);
+                                height: parent.height;
+                                background: Palette.selection-background.transparentize(0.79);
+                                border-radius: 2px;
+                                before := Text { visible: false; font-size: 14px; text: parent.span.prefix; }
+                                portion := Text { visible: false; font-size: 14px; text: parent.span.mark; }
+                                Rectangle { x: 0px; y: parent.height - 2px; height: 2px; width: parent.width; background: Palette.selection-background; }
+                            }
+                        }
+                        raw := TextInput {
+                            width: viewport.content-width; height: viewport.content-height;
+                            accessible-label: "词表全文"; read-only: !root.editable;
+                            single-line: false;
+                            page-height: viewport.visible-height;
+                            color: Palette.foreground; font-size: 14px; line-height-factor: 1.15;
+                            selection-background-color: Palette.selection-background;
+                            selection-foreground-color: Palette.selection-foreground;
+                            edited => {
+                                root.change(0, self.text);
+                                if !root.composing && self.text != root.content { self.text = root.content; }
+                                root.remember();
+                            }
+                            cursor-position-changed(pos) => {
+                                root.remember();
+                                if pos.x + viewport.content-x < 0px { viewport.content-x = -pos.x; }
+                                else if pos.x + viewport.content-x > viewport.visible-width - 2px {
+                                    viewport.content-x = min(0px, max(viewport.visible-width - viewport.content-width, viewport.visible-width - pos.x - 2px));
+                                }
+                                if pos.y + viewport.content-y < 0px { viewport.content-y = -pos.y; }
+                                else if pos.y + viewport.content-y > viewport.visible-height - document.pitch {
+                                    viewport.content-y = min(0px, max(viewport.visible-height - viewport.content-height, viewport.visible-height - pos.y - document.pitch));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

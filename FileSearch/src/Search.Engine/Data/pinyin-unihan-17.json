@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "unicodeVersion": "17.0.0",
+  "source": "https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip",
+  "archiveSha256": "F7A48B2B545ACFAA77B2D607AE28747404CE02BAEFEE16396C5D2D7A8EF34B5E",
+  "readingsSha256": "575E69C9AD85A4737A889A4F94CBD987042A90A1A6CC16DD3F4ED995C715B17C",
+  "fields": [
+    "kMandarin",
+    "kHanyuPinyin",
+    "kXHC1983",
+    "kHanyuPinlu"
+  ],
+  "normalization": "Remove tone marks; preserve u-diaeresis as v; ordinal unique readings per Unicode scalar.",
+  "dataSha256": "2E6C05D4B88F772027DA2AA284C231B8F371BA85E4063A00C6FC710F9A5123A2",
+  "entries": 44359,
+  "polyphonicEntries": 6954,
+  "supplementaryEntries": 17647,
+  "maximumAlternatives": 8,
+  "skippedReadings": [],
+  "license": "Unicode-3.0",
+  "licenseSource": "https://www.unicode.org/license.txt",
+  "licenseSha256": "E7A93B009565CFCE55919A381437AC4DB883E9DA2126FA28B91D12732BC53D96",
+  "behavior": "Character-level reading alternatives, not contextual pronunciation prediction. Unknown scalars remain unmatched."
+}

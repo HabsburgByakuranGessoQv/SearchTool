@@ -1,0 +1,65 @@
+import { CheckBox,ComboBox,LineEdit,Button,ScrollView } from "std-widgets.slint";
+export component ImportOptions inherits Rectangle {
+    in-out property <int> kind;
+    in-out property <int> encoding;
+    in-out property <int> line-length;
+    in-out property <int> profile;
+    in-out property <string> gap;
+    in-out property <bool> regex;
+    in-out property <bool> wildcards;
+    in-out property <bool> quotes;
+    in-out property <bool> all;
+    in-out property <bool> count-rows;
+    in property <bool> file;
+    in property <bool> editable;
+    in property <bool> busy;
+    callback modified();
+    callback settings();
+    function reveal(top:length,h:length){
+        let offset=top - entries.absolute-position.y;
+        if offset<0px || offset+h>entries.visible-height{
+            entries.content-y=clamp(entries.content-y - offset + max(0px,(entries.visible-height - h)/2),
+                min(0px,entries.visible-height - entries.content-height),0px);
+        }
+    }
+    entries := ScrollView {
+        horizontal-scrollbar-policy:always-off;content-width:self.visible-width;
+        VerticalLayout {
+            x:0px;y:0px;width:entries.visible-width - 8px;spacing:5px;alignment:start;
+            FlexboxLayout {
+                flex-wrap:wrap;spacing:8px;
+                if root.file : ComboBox {width:106px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}
+                    accessible-label:"文字编码";enabled:root.editable;
+                    model:["自动识别","UTF-8","UTF-16 LE","UTF-16 BE","UTF-32 LE","UTF-32 BE","中文编码"];
+                    current-index <=> root.encoding;selected=>{root.modified();}
+                }
+                if root.kind==0 || !root.regex : CheckBox { height:32px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"可变文字";checked <=> root.wildcards;enabled:root.editable && (root.kind==0 || !root.regex);toggled=>{root.modified();}}
+                if root.kind==1 : CheckBox { height:32px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"识别词表中的组合样式";checked <=> root.regex;enabled:root.editable;toggled=>{root.modified();}
+                    Tooltip {text:@markdown("原词表使用样式组合时勾选。导入后可以用可视条件编辑。");}}
+                if root.kind==1 && !root.regex && root.wildcards : ComboBox {width:root.line-length == 0 ? 145px : 230px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧词表长行处理";enabled:root.editable;
+                    model:["长行按原文查找","按旧版切分（8,192 字符）","按旧版切分（20,480 字符）"];
+                    current-index <=> root.line-length;selected=>{root.modified();}}
+                if root.kind==1 && !root.regex : HorizontalLayout {width:116px;height:32px;
+                    spacing:5px;
+                    Text {text:"旧词距";vertical-alignment:center;}
+                    LineEdit { changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧词表未注明时的词距";width:68px;enabled:root.editable;text <=> root.gap;edited=>{root.modified();}}
+                }
+                if root.kind==1 && !root.regex : HorizontalLayout {width:min(338px,entries.visible-width - 24px);height:32px;
+                    spacing:5px;
+                    Text {text:"旧版相似方式";vertical-alignment:center;}
+                    ComboBox { changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧版相似方式";enabled:root.editable;
+                        model:["未指定","较严格（原设置 0）","适中（原设置 1）","较宽松（原设置 2）"];
+                        current-index <=> root.profile;selected=>{root.modified();}}
+                    Button { changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"读取旧设置";enabled:root.editable && !root.busy;clicked=>{root.settings();}}
+                }
+                CheckBox { height:32px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"识别样式引号";checked <=> root.quotes;enabled:root.editable;toggled=>{root.modified();}}
+                CheckBox { height:32px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"每行都须满足";checked <=> root.all;enabled:root.editable;toggled=>{root.modified();}}
+                if root.kind==1 : CheckBox { height:32px; changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"仅统计符合条件的命中";checked <=> root.count-rows;enabled:root.editable;toggled=>{root.modified();}}
+            }
+            if root.kind==1 : Text {
+                wrap:word-wrap;
+                text:root.count-rows ? "只统计整行条件成立的命中，同一位置只算一次。最多 512 行。文件过长或未读完时，次数可能无法确定。" : "按命中位置统计，结果可能与旧报表不同。";
+            }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Opt-in index experiment. Default releases retain the original analyzer. -->
+  <PropertyGroup Condition="'$(EnableRustIndexExperiment)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_RUST_INDEX_EXPERIMENT</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(EnablePatternPrefilterExperiment)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_PATTERN_PREFILTER_EXPERIMENT</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(EnableHybridIndexPostingsExperiment)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_HYBRID_INDEX_POSTINGS_EXPERIMENT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Search.Contracts/Search.Contracts.csproj" />
+    <ProjectReference Include="../Search.Engine/Search.Engine.csproj" />
+  </ItemGroup>
+</Project>

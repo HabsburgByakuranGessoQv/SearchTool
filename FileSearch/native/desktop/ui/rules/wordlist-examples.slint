@@ -1,0 +1,486 @@
+import { Button, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { WordListTrialSources } from "wordlist-trial.slint";
+
+export struct WordListExampleRow {
+    name: string, text: string, file-name: string, folder: string, expected: bool, outcome: string,
+    text-preview: string, body-preview: string, file-preview: string, folder-preview: string,
+}
+
+export enum WordListExampleField { name, text, file-name, folder }
+
+struct ExampleCellEdit {
+    row: int, column: int, field: WordListExampleField, value: string, expected: bool,
+}
+
+component ExampleCell inherits Rectangle {
+    in property <int> row-index;
+    in property <int> column-index;
+    in property <WordListExampleField> field: WordListExampleField.name;
+    in property <int> focus-request;
+    in-out property <ExampleCellEdit> pending;
+    in property <string> label;
+    in property <string> value;
+    in property <string> preview: root.value;
+    in property <length> preview-top;
+    in property <bool> multiline;
+    in property <bool> choice;
+    in property <bool> expected;
+    in property <bool> enabled;
+    in property <color> ink;
+    in property <color> border;
+    out property <length> display-height: root.multiline ? preview-text.preferred-height : 18px;
+    out property <bool> active: cell.has-focus || root.editing;
+    out property <bool> focused: cell.has-focus;
+    private property <bool> editing: root.pending.row == root.row-index && root.pending.column == root.column-index;
+    callback activate();
+    callback finish(bool);
+    callback navigate(KeyEvent) -> EventResult;
+    Rectangle {
+        x: parent.width - 1px; y: 0px; width: 1px; height: parent.height;
+        background: cell.has-focus ? transparent : root.border;
+    }
+
+    function begin-edit() {
+        if !root.enabled || root.editing { return; }
+        root.finish(true);
+        root.activate();
+        root.pending = { row: root.row-index, column: root.column-index, field: root.field,
+            value: root.value, expected: root.expected };
+        if root.choice {
+            choice-editor.current-index = root.expected ? 0 : 1;
+            choice-editor.focus();
+        } else if root.multiline {
+            multiline-editor.text = root.value;
+            multiline-editor.focus();
+        } else {
+            line-editor.text = root.value;
+            line-editor.focus();
+            line-editor.select-all();
+        }
+    }
+
+    function change-draft(value: string, expected: bool) {
+        if root.editing {
+            root.pending = { row: root.row-index, column: root.column-index, field: root.field,
+                value: value, expected: expected };
+        }
+    }
+
+    function edit-key(event: KeyEvent) -> EventResult {
+        if root.multiline && event.text == Key.Return && event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+            root.finish(true);
+            cell.focus();
+            return accept;
+        }
+        if event.text == Key.Tab || event.text == Key.Backtab || (!root.multiline && event.text == Key.Return) {
+            root.finish(true);
+            return root.navigate(event);
+        }
+        return reject;
+    }
+
+    changed focus-request => { if root.focus-request > 0 && root.enabled && !root.editing { cell.focus(); } }
+
+    cell := FocusScope {
+        width: parent.width; height: parent.height;
+        enabled: root.enabled && !root.editing;
+        accessible-role: button; accessible-label: root.label; accessible-value: root.preview;
+        accessible-action-default => { root.begin-edit(); }
+        changed has-focus => { if self.has-focus { root.activate(); } }
+        key-pressed(event) => {
+            if event.text == Key.F2 { root.begin-edit(); return accept; }
+            return root.navigate(event);
+        }
+        preview-text := Text {
+            x: 4px; y: root.preview-top + (root.multiline && cell.has-focus ? 1px : 0px);
+            width: parent.width - 9px; height: max(18px, root.display-height); visible: !root.editing;
+            text: root.multiline && root.editing ? root.pending.value : root.preview;
+            color: root.ink; vertical-alignment: root.multiline ? top : center;
+            overflow: root.multiline ? clip : elide; accessible-role: none;
+        }
+        TouchArea {
+            visible: !root.editing; enabled: root.enabled;
+            clicked => { cell.focus(); root.activate(); }
+            double-clicked => { root.begin-edit(); }
+        }
+        if cell.has-focus : Rectangle {
+            x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+            border-width: 1px; border-color: #fff;
+        }
+    }
+    line-editor := LineEdit {
+        visible: root.editing && !root.multiline && !root.choice;
+        width: parent.width; height: parent.height;
+        accessible-label: root.label; enabled: root.enabled && self.visible;
+        changed has-focus => { if !self.has-focus && self.visible { root.finish(true); } }
+        edited => { root.change-draft(self.text, root.expected); }
+        key-pressed(event) => { root.edit-key(event) }
+    }
+    multiline-editor := TextEdit {
+        visible: root.editing && root.multiline;
+        width: parent.width; height: parent.height;
+        accessible-label: root.label; enabled: root.enabled && self.visible; wrap: no-wrap;
+        changed has-focus => { if !self.has-focus && self.visible { root.finish(true); } }
+        edited => { root.change-draft(self.text, root.expected); }
+        key-pressed(event) => { root.edit-key(event) }
+    }
+    choice-editor := ComboBox {
+        visible: root.editing && root.choice; enabled: root.enabled && self.visible;
+        width: parent.width; height: parent.height; accessible-label: root.label;
+        model: ["应该找到", "不应找到"];
+        selected => { root.change-draft("", self.current-index == 0); }
+        changed has-focus => { if !self.has-focus && self.visible { root.finish(true); } }
+    }
+}
+
+export component DialogFooterButton inherits Rectangle {
+    in property <bool> dark;
+    in property <string> text;
+    in property <bool> enabled;
+    in property <length> label-offset;
+    in property <length> label-size: 12px;
+    in property <bool> default-action;
+    out property <bool> focused: button.has-focus;
+    callback clicked <=> button.clicked;
+    forward-focus: button;
+
+    pointer := TouchArea {
+        width: root.width;
+        height: root.height;
+        // Handle clicks ignored by a disabled button before the window can take focus.
+        button := Button {
+            width: parent.width;
+            height: parent.height;
+            accessible-label: root.text;
+            enabled: root.enabled;
+        }
+    }
+
+    // The standard button remains the input and accessibility target.
+    Rectangle {
+        private property <bool> focused: root.enabled && (root.focused || root.default-action);
+        background: !root.enabled ? (root.dark ? #272d37 : #eef1f5)
+            : button.pressed ? (root.dark ? #304561 : #e6eefa)
+            : pointer.has-hover ? (root.dark ? #2c3748 : #edf2f8)
+            : root.dark ? #212631 : #fff;
+        border-color: self.focused ? (root.dark ? #93c4ff : #265db5)
+            : root.dark ? #79879d : #6b778a;
+        border-width: self.focused ? 2px : 1px;
+        border-radius: 3px;
+        accessible-role: none;
+
+        Text {
+            y: root.label-offset;
+            height: parent.height;
+            text: root.text;
+            font-size: root.label-size;
+            color: root.dark ? (root.enabled ? #ecf0f6 : #a2adc0) : (root.enabled ? #18212f : #596678);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component WordListExamplesWindow inherits Window {
+    title: "本条的验证样例";
+    preferred-width: 964px; preferred-height: 531px;
+    min-width: 634px; min-height: 341px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <string> expression;
+    in property <string> subject;
+    in property <bool> body;
+    in property <WordListTrialSources> sources;
+    in property <[WordListExampleRow]> rows;
+    in property <int> selected: -1;
+    in property <int> sort-column: -1;
+    in property <bool> sort-descending;
+    in property <bool> busy;
+    in property <bool> running;
+    in property <string> status;
+    private property <color> ink: root.dark ? #e5edf6 : #0f213d;
+    private property <color> border: root.dark ? #445268 : #c6cdd6;
+    private property <color> column-rule: root.dark ? root.border : #f0f0f0;
+    private property <color> row-rule: root.dark ? root.border : #e2e2e2;
+    private property <length> grid-width: 662px + (root.sources.file-name ? 130px : 0px) + (root.sources.folder ? 150px : 0px);
+    private property <ExampleCellEdit> pending: { row: -1, column: -1, field: WordListExampleField.name, value: "", expected: false };
+    private property <int> focus-row: -1;
+    private property <int> focus-column: -1;
+    private property <int> focus-request;
+    private property <int> reveal-request;
+    private property <length> last-row-top;
+    private property <length> horizontal-gutter: table.content-width > table.visible-width ? 14px : 0px;
+    background: root.dark ? #192330 : #fff;
+
+    callback select(int);
+    callback sort(int);
+    callback change-expected(int, bool);
+    callback edit(int, WordListExampleField, string);
+    callback add();
+    callback remove();
+    callback choose-file(bool);
+    callback open-picker(bool);
+    callback path-result(string, string);
+    callback run();
+    callback stop();
+    callback request-close();
+    function sort-by-column(column: int) {
+        if root.busy { return; }
+        root.finish-edit(true);
+        root.sort(column);
+        if root.selected >= 0 { root.focus-window(); }
+    }
+    public function focus-window() { window-keys.focus(); }
+    public function focus-file(save: bool) { if save { save-button.focus(); } else { read-button.focus(); } }
+    public function focus-table() { root.finish-edit(false); table-focus.focus(); }
+    public function finish-edit(commit: bool) {
+        let draft = root.pending;
+        if draft.row < 0 { return; }
+        root.pending = { row: -1, column: -1, field: WordListExampleField.name, value: "", expected: false };
+        if commit {
+            if draft.column == 0 { root.change-expected(draft.row, draft.expected); }
+            else { root.edit(draft.row, draft.field, draft.value); }
+        }
+    }
+
+    pure function focus-version(row: int, column: int) -> int {
+        return root.focus-row == row && root.focus-column == column ? root.focus-request : 0;
+    }
+
+    function focus-cell(row: int, column: int) {
+        root.select(row);
+        root.reveal-selection();
+        let widths = [112px, 110px, 260px, root.sources.file-name ? 130px : 0px,
+            root.sources.folder ? 150px : 0px, 180px];
+        let left = 1px + (column > 0 ? widths[0] : 0px) + (column > 1 ? widths[1] : 0px)
+            + (column > 2 ? widths[2] : 0px) + (column > 3 ? widths[3] : 0px) + (column > 4 ? widths[4] : 0px);
+        let right = left + widths[column];
+        if left + table.content-x < 0px { table.content-x = -left; }
+        else if right + table.content-x > table.visible-width { table.content-x = min(0px, table.visible-width - right); }
+        root.focus-row = row;
+        root.focus-column = column;
+        root.focus-request += 1;
+    }
+
+    function navigate-cell(row: int, column: int, event: KeyEvent) -> EventResult {
+        if root.busy || event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+        let tab = event.text == Key.Tab || event.text == Key.Backtab;
+        let horizontal = tab || event.text == Key.LeftArrow || event.text == Key.RightArrow;
+        if horizontal {
+            let before = event.text == Key.LeftArrow || event.text == Key.Backtab || (tab && event.modifiers.shift);
+            let step = before ? -1 : 1;
+            let next = column + step;
+            let with-file = next == 3 && !root.sources.file-name ? next + step : next;
+            let with-folder = with-file == 4 && !root.sources.folder ? with-file + step : with-file;
+            let visible = with-folder == 3 && !root.sources.file-name ? with-folder + step : with-folder;
+            if visible >= 0 && visible <= 5 { root.focus-cell(row, visible); return accept; }
+            if tab && row + step >= 0 && row + step < root.rows.length {
+                root.focus-cell(row + step, before ? 5 : 0);
+                return accept;
+            }
+            return tab ? reject : accept;
+        }
+        if event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Return {
+            let step = event.text == Key.UpArrow || (event.text == Key.Return && event.modifiers.shift) ? -1 : 1;
+            root.focus-cell(clamp(row + step, 0, root.rows.length - 1), column);
+            return accept;
+        }
+        return reject;
+    }
+
+    public function reveal-selection() {
+        root.reveal-request += 1;
+    }
+
+    function reveal-row(top: length, height: length) {
+        let usable-height = table.visible-height - root.horizontal-gutter;
+        if top + table.content-y < 0px || top + height + table.content-y > usable-height {
+            table.content-y = -top;
+        }
+    }
+
+    window-keys := FocusScope {
+        width: parent.width; height: parent.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                let draft = root.pending;
+                if draft.row >= 0 { root.finish-edit(false); root.focus-cell(draft.row, draft.column); }
+                else { root.request-close(); }
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            Text {
+                height: min(90px, floor(self.preferred-height / 1px) * 1px); color: root.ink; wrap: word-wrap;
+                text: "为这条条件添加最多 64 个样例。\n" + root.expression;
+            }
+            Rectangle { height: 7px; }
+            table-focus := FocusScope {
+                vertical-stretch: 1;
+                accessible-role: AccessibleRole.table; accessible-label: "验证样例";
+                key-pressed(event) => {
+                    if !root.busy && root.rows.length > 0 && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                        root.select(clamp(root.selected + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1));
+                        root.reveal-selection(); return accept;
+                    }
+                    return reject;
+                }
+                Rectangle {
+                    width: parent.width; height: parent.height;
+                    background: root.dark ? #202938 : #fff;
+                    border-width: 1px; border-color: root.border;
+                }
+                Rectangle {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: 32px; clip: true;
+                    HorizontalLayout {
+                        x: table.content-x; y: 0px; width: root.grid-width; height: parent.height;
+                        for col[index] in [{label: "预期结果", width: 112px}, {label: "样本名", width: 110px},
+                            {label: root.subject, width: 260px}, {label: "文件名", width: root.sources.file-name ? 130px : 0px},
+                            {label: "所在目录", width: root.sources.folder ? 150px : 0px}, {label: "本次结果", width: 180px}] : Rectangle {
+                            private property <bool> sorted: root.sort-column == index;
+                            width: col.width; visible: col.width > 0px;
+                            background: root.dark ? #263447 : #f9f9f9;
+                            accessible-role: button; accessible-label: col.label;
+                            accessible-description: self.sorted ? (root.sort-descending ? "表头，降序" : "表头，升序") : "表头，未排序";
+                            accessible-enabled: !root.busy;
+                            accessible-action-default => { root.sort-by-column(index); }
+                            Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height;
+                                background: root.dark ? root.border : #d1d1d1; }
+                            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px;
+                                background: root.dark ? root.border : #b4b4b4; }
+                            Text { x: 4px; width: parent.width - 9px; height: parent.height; text: col.label;
+                                color: root.ink; vertical-alignment: center; accessible-role: none; }
+                            if self.sorted : Path {
+                                x: parent.width - 11px; y: 5px; width: 7px; height: 6px;
+                                commands: root.sort-descending ? "M 1 1 L 4 5 L 7 1 Z" : "M 1 5 L 4 1 L 7 5 Z";
+                                fill: root.ink;
+                            }
+                            TouchArea { enabled: !root.busy; clicked => { root.sort-by-column(index); } }
+                        }
+                    }
+                }
+                table := ScrollView {
+                    y: 33px; width: parent.width; height: parent.height - 34px;
+                    content-width: max(self.visible-width, 1px + root.grid-width);
+                    private property <length> measured-height: grid-rows.preferred-height + root.horizontal-gutter;
+                    content-height: self.measured-height > self.visible-height && root.rows.length > 1
+                        ? max(self.measured-height, root.last-row-top + self.visible-height)
+                        : max(self.visible-height, self.measured-height);
+                    grid-rows := VerticalLayout {
+                        x: 1px; y: 0px; width: root.grid-width; height: self.preferred-height; spacing: 0px;
+                        for item[index] in root.rows : row := Rectangle {
+                            height: max(32px, body-cell.display-height + (body-cell.focused ? 3px : 1px));
+                            private property <int> reveal: index == root.selected ? root.reveal-request : 0;
+                            private property <length> last-offset: index == root.rows.length - 1 ? self.y : -1px;
+                            private property <bool> active: index == root.selected && (window-keys.has-focus || table-focus.has-focus
+                                || expectation-cell.active || name-cell.active || body-cell.active
+                                || outcome.has-focus || (root.sources.file-name && file-active)
+                                || (root.sources.folder && folder-active));
+                            private property <bool> file-active;
+                            private property <bool> folder-active;
+                            private property <color> ink: self.active ? #fff : root.ink;
+                            private property <color> separator: self.active ? #fff : root.column-rule;
+                            changed last-offset => { if self.last-offset >= 0px { root.last-row-top = self.last-offset; } }
+                            changed reveal => { if self.reveal > 0 { root.reveal-row(self.y, self.height); } }
+                            changed y => { if body-cell.focused { root.reveal-row(self.y, self.height); } }
+                            changed height => { if body-cell.focused { root.reveal-row(self.y, self.height); } }
+                            background: self.active ? (root.dark ? #304663 : #005a9e)
+                                : index == root.selected ? (root.dark ? #304663 : #dceafb) : transparent;
+                            accessible-role: list-item; accessible-label: item.name;
+                            accessible-item-selectable: true; accessible-item-selected: index == root.selected; accessible-item-index: index;
+                            accessible-action-default => { if !root.busy { root.select(index); table-focus.focus(); } }
+                            HorizontalLayout {
+                                expectation-cell := ExampleCell { width: 112px; row-index: index; column-index: 0; pending <=> root.pending;
+                                    focus-request: root.focus-version(index, 0);
+                                    label: "预期结果"; preview: item.expected ? "应该找到" : "不应找到";
+                                    enabled: !root.busy; choice: true; expected: item.expected; ink: row.ink; border: row.separator;
+                                    activate => { root.select(index); } finish(commit) => { root.finish-edit(commit); }
+                                    navigate(event) => { root.navigate-cell(index, 0, event) } }
+                                name-cell := ExampleCell { width: 110px; row-index: index; column-index: 1; pending <=> root.pending;
+                                    focus-request: root.focus-version(index, 1);
+                                    label: "样本名"; value: item.name; preview-top: -1px;
+                                    enabled: !root.busy; ink: row.ink; border: row.separator;
+                                    activate => { root.select(index); } finish(commit) => { root.finish-edit(commit); }
+                                    navigate(event) => { root.navigate-cell(index, 1, event) } }
+                                body-cell := ExampleCell { width: 260px; row-index: index; column-index: 2; pending <=> root.pending;
+                                    field: WordListExampleField.text; focus-request: root.focus-version(index, 2);
+                                    label: root.subject; value: item.text; preview: root.body ? item.body-preview : item.text-preview;
+                                    multiline: root.body; enabled: !root.busy; ink: row.ink; border: row.separator;
+                                    activate => { root.select(index); } finish(commit) => { root.finish-edit(commit); }
+                                    navigate(event) => { root.navigate-cell(index, 2, event) } }
+                                if root.sources.file-name : ExampleCell { width: 130px; row-index: index; column-index: 3; pending <=> root.pending;
+                                    field: WordListExampleField.file-name; focus-request: root.focus-version(index, 3);
+                                    label: "文件名"; value: item.file-name;
+                                    preview: item.file-preview; enabled: !root.busy; ink: row.ink; border: row.separator;
+                                    changed active => { row.file-active = self.active; }
+                                    activate => { root.select(index); } finish(commit) => { root.finish-edit(commit); }
+                                    navigate(event) => { root.navigate-cell(index, 3, event) } }
+                                if root.sources.folder : ExampleCell { width: 150px; row-index: index; column-index: 4; pending <=> root.pending;
+                                    field: WordListExampleField.folder; focus-request: root.focus-version(index, 4);
+                                    label: "所在目录"; value: item.folder;
+                                    preview: item.folder-preview; enabled: !root.busy; ink: row.ink; border: row.separator;
+                                    changed active => { row.folder-active = self.active; }
+                                    activate => { root.select(index); } finish(commit) => { root.finish-edit(commit); }
+                                    navigate(event) => { root.navigate-cell(index, 4, event) } }
+                                outcome := FocusScope {
+                                    width: 180px; enabled: !root.busy;
+                                    private property <int> request: root.focus-version(index, 5);
+                                    changed request => { if self.request > 0 && self.enabled { self.focus(); } }
+                                    changed has-focus => { if self.has-focus { root.select(index); } }
+                                    key-pressed(event) => { root.navigate-cell(index, 5, event) }
+                                    Text { x: 4px; y: -1px; width: parent.width - 9px; height: 18px; text: item.outcome;
+                                        vertical-alignment: center; color: row.ink; overflow: elide; }
+                                    TouchArea { enabled: !root.busy; clicked => { outcome.focus(); root.select(index); } }
+                                    if outcome.has-focus : Rectangle {
+                                        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+                                        border-width: 1px; border-color: #fff;
+                                    }
+                                }
+                            }
+                            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px;
+                                background: root.row-rule; }
+                        }
+                    }
+                    if root.horizontal-gutter > 0px : Rectangle {
+                        x: -table.content-x; y: table.visible-height - root.horizontal-gutter - table.content-y;
+                        width: table.visible-width; height: root.horizontal-gutter;
+                        background: root.dark ? #202938 : #fff;
+                        TouchArea {}
+                    }
+                }
+            }
+            Rectangle { height: 8px; }
+            if root.status != "" : Text { text: root.status; color: root.ink; wrap: word-wrap; accessible-live-region: polite; }
+            Rectangle { height: 5px; }
+            Rectangle {
+                private property <bool> wrap-actions: self.width < 651px;
+                private property <length> first-row-label-offset: self.wrap-actions ? -1px : 0px;
+                height: self.wrap-actions ? 69px : 32px;
+                DialogFooterButton { x: 0px; y: 0px; width: 85px; height: 32px; text: "添加样本"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: !root.busy && root.rows.length < 64; clicked => { root.add(); } }
+                DialogFooterButton { x: 93px; y: 0px; width: 85px; height: 32px; text: "移除所选"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: !root.busy && root.selected >= 0; clicked => { root.remove(); } }
+                read-button := DialogFooterButton { x: 186px; y: 0px; width: 85px; height: 32px; text: "读取集合"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: !root.busy; clicked => { root.choose-file(false); } }
+                save-button := DialogFooterButton { x: 279px; y: 0px; width: 85px; height: 32px; text: "另存集合"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: !root.busy && root.rows.length > 0; clicked => { root.choose-file(true); } }
+                DialogFooterButton { x: 372px; y: 0px; width: 85px; height: 32px; text: "核对全部"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: !root.busy && root.rows.length > 0; clicked => { root.run(); } }
+                DialogFooterButton { x: 465px; y: 0px; width: 85px; height: 32px; text: "停止核对"; dark: root.dark;
+                    label-offset: parent.first-row-label-offset;
+                    enabled: root.running; clicked => { root.stop(); } }
+                DialogFooterButton { x: parent.wrap-actions ? 0px : 558px; y: parent.wrap-actions ? 37px : 0px;
+                    width: 85px; height: 32px; text: "关闭"; dark: root.dark; enabled: !root.busy; clicked => { root.request-close(); } }
+            }
+        }
+    }
+}

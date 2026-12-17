@@ -1,0 +1,17 @@
+{
+ "phase": "Rust 桌面版",
+ "sdk": "10.0.402",
+ "runtime": "Microsoft.NETCore.App 10.0.13",
+ "runtimeVersion": "10.0.13",
+ "deployment": "win-x64 with app-relative private runtime",
+ "components": [
+  {"name":"Microsoft.Data.Sqlite","version":"10.0.13","license":"MIT","source":"https://www.nuget.org/packages/Microsoft.Data.Sqlite/10.0.13"},
+  {"name":"SQLitePCLRaw.bundle_e_sqlite3","version":"2.1.14","native":"SQLite 3.54.0","license":"Apache-2.0","source":"https://www.sqlite.org/releaselog/3_54_0.html"},
+  {"name":"ModelContextProtocol.Core","version":"2.3.0","license":"Apache-2.0","source":"https://github.com/modelcontextprotocol/csharp-sdk"},
+  {"name":"Microsoft.Extensions.AI.Abstractions","version":"10.11.0","license":"MIT","source":"https://github.com/dotnet/extensions"},
+  {"name":"Microsoft.Extensions.Logging.Abstractions / DependencyInjection.Abstractions","version":"10.0.13","license":"MIT","source":"https://github.com/dotnet/runtime"},
+  {"name":"Apache Tika app (POI/PDFBox)","version":"3.3.3","license":"Apache-2.0","source":"https://tika.apache.org/"},
+  {"name":"Eclipse Temurin","version":"21.0.12.1+1","license":"GPL-2.0 with Classpath exception","source":"https://adoptium.net/"}
+ ],
+ "notes":["Java发行元数据、校验和与法律文件位于core/reader/。","原生组件身份与哈希以开发检查报告为证，不以包名推断。"]
+}

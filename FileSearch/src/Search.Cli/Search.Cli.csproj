@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>
+  <PropertyGroup Condition="'$(SearchToolExplicitCliData)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_EXPLICIT_CLI_DATA</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Search.Client/Search.Client.csproj" /></ItemGroup>
+</Project>

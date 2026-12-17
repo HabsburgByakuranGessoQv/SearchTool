@@ -1,0 +1,945 @@
+import { WordListText } from "wordlist-text.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { WordListEntryTools, WordListTool, WordListToolState } from "wordlist-entry-tools.slint";
+import { IndexPanelAction } from "../index/input-index.slint";
+import { WordListTrialPanel, WordListTrialResult, WordListTrialSources, WordListTrialSample } from "wordlist-trial.slint";
+import { WordListVisualAction, WordListVisualPanel, WordListVisualRow, WordListVisualSelection, WordListVisualTool } from "wordlist-visual.slint";
+import { WordListPatternAction, WordListPatternPart } from "wordlist-pattern.slint";
+
+export struct WordListEditorRow { line: int, expression: string, marked: bool }
+export struct WordListEditorIssue { line: int, column: int, span: int, reason: string }
+export enum WordListEditorOutcome { checked, saved, closed, cancelled, failed, stale, unknown }
+export struct WordListSourceSettings {
+    require-all: bool, normalize-quotes: bool, count-matched-rows: bool,
+    legacy-profile: int, legacy-gap: int, legacy-length: int,
+    legacy-options-visible: bool, legacy-length-visible: bool,
+}
+export enum WordListFindAction { previous, next, replace, replace-all }
+
+component WordListLegacyGap inherits LineEdit {
+    in property <int> focus-request;
+    changed focus-request => { root.focus(); }
+}
+
+component WordListFocusButton inherits Button {
+    in property <int> focus-request;
+    changed focus-request => { root.focus(); }
+}
+
+export component WordListDisclosure inherits IndexPanelAction {
+    in-out property <bool> expanded;
+    left-aligned: true;
+    accessible-expandable: true;
+    accessible-expanded: root.expanded;
+    accessible-action-expand => { if root.enabled { root.expanded = !root.expanded; } }
+    clicked => { root.expanded = !root.expanded; }
+    Path {
+        x: parent.width - 17px; y: (parent.height - 6px) / 2;
+        width: 11px; height: 6px;
+        commands: root.expanded ? "M 0 6 L 5 1 L 10 6" : "M 0 0 L 5 5 L 10 0";
+        stroke: root.ink; stroke-width: 1px;
+    }
+}
+
+export component WordListLocateWindow inherits Window {
+    title: root.moving ? "移到行" : "定位行";
+    preferred-width: 309px; min-width: 309px; max-width: 309px;
+    preferred-height: 132px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> moving;
+    in property <string> prompt: "输入要查看的源行号。";
+    in-out property <string> source-line;
+    in property <string> error;
+    callback locate();
+    callback cancel();
+    background: root.dark ? #192330 : #f2f5f8;
+    private property <color> ink: root.dark ? #e5edf6 : #0f213d;
+
+    public function focus-input() { line-input.focus(); line-input.select-all(); }
+
+    FocusScope {
+        width: parent.width; height: parent.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return { root.locate(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px; spacing: 8px;
+            Text { text: root.prompt; color: root.ink; }
+            line-input := LineEdit { text <=> root.source-line; accessible-label: "目标源行号"; input-type: number; }
+            Text { text: root.error; color: root.dark ? #fca5a5 : #9b2727; min-height: 16px; }
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: root.moving ? "移动" : "定位"; primary: true; min-width: 68px; clicked => { root.locate(); } }
+                Button { text: "取消"; min-width: 68px; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}
+
+export component WordListPasteWindow inherits Window {
+    title: "粘贴多条";
+    preferred-width: 474px; preferred-height: 268px;
+    min-width: 350px; min-height: 268px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in-out property <string> input;
+    in property <string> status;
+    in property <bool> checking;
+    in property <bool> has-input;
+    in property <bool> approved;
+    out property <int> input-cursor: entries.cursor;
+    callback edit-input(string);
+    callback history(bool);
+    callback check();
+    callback add();
+    callback cancel();
+    background: root.dark ? #192330 : #f2f5f8;
+    private property <color> ink: root.dark ? #e5edf6 : #0f213d;
+
+    public function focus-input() { entries.focus(); }
+    public function focus-selection(offset: int) {
+        entries.focus();
+        entries.set-selection-offsets(offset, offset);
+    }
+
+    FocusScope {
+        width: parent.width; height: parent.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && !entries.composing { root.cancel(); return accept; }
+            if entries.has-focus && !entries.composing && event.modifiers.control && !event.modifiers.alt {
+                if event.text == "z" || event.text == "Z" { root.history(event.modifiers.shift); return accept; }
+                if event.text == "y" || event.text == "Y" { root.history(true); return accept; }
+            }
+            return reject;
+        }
+        Text {
+            x: 16px; y: 16px; width: parent.width - 32px; height: 17px;
+            text: "每行一条。检查后可一起添加到词表末尾。";
+            color: root.ink; vertical-alignment: center;
+        }
+        entries := WordListText {
+            x: 16px; y: 41px; width: parent.width - 32px; height: 140px;
+            text <=> root.input; label: "要添加的条目，每行一条"; dark: root.dark;
+            content-alignment: center;
+            wrap: no-wrap; enabled: !root.checking;
+            edited(value) => { root.edit-input(value); }
+            history(redo) => { root.history(redo); }
+        }
+        Text {
+            x: 16px; y: 189px; width: parent.width - 32px; height: parent.height - 252px;
+            text: root.status; color: root.ink; wrap: word-wrap;
+        }
+        HorizontalLayout {
+            x: parent.width - 219px; y: parent.height - 52px; width: 200px; height: 32px;
+            spacing: 6px;
+            Button { width: 80px; text: "检查条目"; enabled: root.has-input && !root.checking; clicked => { root.check(); } }
+            Button { width: 54px; text: "添加"; enabled: root.approved; clicked => { root.add(); } }
+            Button { width: 54px; text: "取消"; clicked => { root.cancel(); } }
+        }
+    }
+}
+
+export component RuleWordListEditorWindow inherits Window {
+    title: root.name-source ? "编辑名称词表" : "编辑正文词表";
+    preferred-width: 864px; preferred-height: 581px;
+    min-width: 484px; min-height: 371px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> name-source;
+    in property <string> caption;
+    in property <bool> changed-draft;
+    in property <bool> busy;
+    in property <bool> checking;
+    in property <bool> can-save;
+    in-out property <string> status;
+    in property <[WordListEditorRow]> rows;
+    in property <[WordListEditorIssue]> issues;
+    in property <string> issue-count;
+    in property <int> issue-index: -1;
+    in-out property <bool> only-issues;
+    public function reveal-issue(index:int) { issue-list.ensure-row-visible(index, ScrollBehavior.instant); }
+    in property <int> line-count;
+    in property <int> selected-line;
+    in property <WordListSourceSettings> settings;
+    in property <int> visible-marked;
+    in property <int> total-marked;
+    in-out property <bool> settings-expanded;
+    in-out property <bool> entries-expanded;
+    in-out property <string> filter;
+    in-out property <string> expression;
+    in-out property <string> raw-text;
+    in-out property <bool> raw-mode;
+    in-out property <bool> find-open;
+    in-out property <bool> show-replacement;
+    in-out property <bool> find-case;
+    in-out property <string> find-text;
+    in-out property <string> replacement-text;
+    in-out property <string> find-status;
+    in property <string> trial-subject;
+    in property <WordListTrialResult> trial-result;
+    in-out property <bool> trial-open;
+    in property <WordListTrialSources> trial-sources;
+    in property <bool> visual-open;
+    in property <bool> visual-waiting;
+    in property <bool> visual-legacy-like;
+    in property <string> visual-status;
+    in property <[WordListVisualRow]> visual-rows;
+    in property <[WordListVisualTool]> visual-tools;
+    in property <length> visual-tools-height;
+    out property <length> visual-width: row-visual.width;
+    in property <WordListVisualSelection> visual-selection;
+    in property <bool> visual-wildcards;
+    in property <bool> visual-new;
+    in property <bool> entry-can-undo;
+    in property <bool> entry-can-redo;
+    in property <int> entry-sort-column;
+    in property <bool> entry-sort-descending;
+    in property <WordListToolState> entry-tool-state;
+    in property <int> visual-pattern-mode;
+    in property <[WordListPatternPart]> visual-pattern-parts;
+    out property <int> text-anchor: root.raw-mode ? full-text.anchor : expression-input.anchor;
+    out property <int> text-cursor: root.raw-mode ? full-text.cursor : expression-input.cursor;
+    callback filter-entries(string);
+    callback select-entry(int);
+    callback step-entry(int, bool);
+    callback mark-entry(int, bool);
+    callback edit-entry(string);
+    callback edit-raw(string);
+    callback switch-view(bool);
+    callback change-setting(int, bool);
+    callback change-legacy-selection(bool, int);
+    callback change-legacy-gap(string);
+    in-out property <string> legacy-gap-text;
+    in property <bool> legacy-gap-invalid;
+    in property <string> legacy-read-status;
+    callback open-legacy-settings();
+    callback legacy-file-selected(string);
+    private property <int> legacy-gap-focus;
+    private property <int> legacy-read-focus;
+    public function focus-read-legacy() { root.legacy-read-focus += 1; }
+    public function focus-legacy-gap() {
+        root.settings-expanded = true;
+        root.legacy-gap-focus += 1;
+    }
+    callback locate-line();
+    callback open-paste();
+    callback open-text-find(bool);
+    callback open-marked-replace();
+    callback run-text-find(WordListFindAction);
+    callback edit-history(bool);
+    callback explain-row();
+    callback open-trial();
+    callback verify-trial(bool);
+    callback choose-trial-example-file(bool);
+    callback open-trial-example-picker(bool);
+    callback open-trial-examples();
+    callback trial-example-file-selected(string, string);
+    callback leave-trial();
+    callback open-visual(bool);
+    callback leave-visual();
+    callback select-visual(int, bool);
+    callback visual-direction(bool);
+    callback resize-visual();
+    callback visual-action(WordListVisualAction);
+    callback visual-relation(int);
+    callback edit-visual-pattern(WordListPatternAction, int, string) -> bool;
+    callback replay-entry-edit(bool);
+    callback edit-visual(int, string);
+    callback apply-visual();
+    callback toggle-visible-marks();
+    callback prepare-entry-tools();
+    callback entry-tool(WordListTool);
+    callback select-issue(int);
+    callback check();
+    callback save();
+    callback request-close();
+
+    private property <color> ink: root.dark ? #e5edf6 : #0f213d;
+    private property <color> muted: root.dark ? #a3b4c7 : #405570;
+    private property <color> border: root.dark ? #445268 : #d3deed;
+    private property <color> panel: root.dark ? #212b39 : #ffffff;
+    private property <color> heading: root.dark ? #263447 : #e6edf7;
+    private property <color> selection: root.dark ? #304663 : #e4edf9;
+    private property <bool> row-panel-open: root.trial-open || root.visual-open;
+    private property <bool> panel-locked: root.busy || root.row-panel-open || root.visual-waiting;
+    background: root.dark ? #192330 : #f2f5f8;
+
+    function reveal-header(top:length,h:length) {
+        let offset = top - header-frame.absolute-position.y;
+        if offset < 0px || offset + h > header-frame.visible-height {
+            header-frame.content-y = clamp(header-frame.content-y - offset + max(0px,(header-frame.visible-height - h)/2),
+                min(0px,header-frame.visible-height - header-frame.content-height),0px);
+        }
+    }
+    changed entry-tools-focus-request => { header-frame.content-y = min(0px,header-frame.visible-height - header-frame.content-height); }
+    public function focus-entry-filter() { header-frame.content-y = 0px; editor-scroll.content-y = 0px; filter-input.focus(); }
+    public function focus-issues() { issues-focus.focus(); }
+    public function reveal-entry(index: int) { entries-view.ensure-row-visible(index, ScrollBehavior.instant); }
+    public function focus-expression() {
+        editor-scroll.content-y = min(0px,editor-scroll.visible-height - editor-scroll.content-height);
+        expression-input.focus();
+    }
+    public function focus-locate() { locate-button.focus(); }
+    private property <int> paste-focus-request;
+    public function focus-paste() { root.paste-focus-request += 1; }
+    private property <int> entry-tools-focus-request;
+    public function focus-entry-tools() { root.entry-tools-focus-request += 1; }
+    public function focus-trial() { row-trial.focus-first(); }
+    public function focus-trial-button() { trial-button.focus(); }
+    public function collect-trial-positive() -> WordListTrialSample { return row-trial.capture-positive(); }
+    public function collect-trial-negative() -> WordListTrialSample { return row-trial.capture-negative(); }
+    public function clear-trial-samples() { row-trial.clear-samples(); }
+    public function restore-trial-samples(positive: WordListTrialSample, negative: WordListTrialSample) {
+        row-trial.restore-samples(positive, negative);
+    }
+    public function focus-trial-example-file(save: bool) { row-trial.focus-example-file(save); }
+    public function focus-trial-examples() { row-trial.focus-more-examples(); }
+    public function focus-visual(field: int) { row-visual.focus-field(field); }
+    public function focus-visual-tree() { row-visual.focus-tree(); }
+    public function focus-visual-pattern(index: int, field: int) { row-visual.focus-pattern(index, field); }
+    public function reveal-visual-row(index: int) { row-visual.reveal-row(index); }
+    public function sync-visual-fields() { row-visual.sync-fields(); }
+    public function focus-visual-button() {
+        if visual-button.enabled { visual-button.focus(); } else { entries-focus.focus(); }
+    }
+    public function focus-text-find() { find-input.focus(); find-input.select-all(); }
+    public function focus-text-selection(anchor: int, cursor: int) {
+        if root.raw-mode { full-text.focus(); full-text.set-selection-offsets(anchor, cursor); }
+        else { expression-input.focus(); expression-input.set-selection-offsets(anchor, cursor); }
+    }
+    public function close-text-find(restore-focus: bool) {
+        root.find-open = false; root.find-status = "";
+        if restore-focus {
+            if root.raw-mode { full-text.restore-focus(); }
+            else if root.selected-line > 0 { expression-input.restore-focus(); }
+            else { entries-focus.focus(); }
+        }
+    }
+    public function reset-raw-selection() { full-text.set-selection-offsets(0, 0); }
+    public function reset-expression-selection() { expression-input.set-selection-offsets(0, 0); }
+    public function focus-raw-line(start: int, end: int) {
+        full-text.focus();
+        full-text.set-selection-offsets(start, end);
+    }
+    public function focus-view() {
+        if root.raw-mode { full-text.focus(); }
+        else { entries-focus.focus(); }
+    }
+
+    FocusScope {
+        width: parent.width; height: parent.height;
+        capture-key-pressed(event) => {
+            if root.row-panel-open || root.visual-waiting {
+                if event.text == Key.Escape && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                    if root.trial-open { root.leave-trial(); } else { root.leave-visual(); }
+                    return accept;
+                }
+                return reject;
+            }
+            if full-text.composing || expression-input.composing { return reject; }
+            if event.text == Key.Escape {
+                if root.find-open && !root.busy { root.close-text-find(true); }
+                else { root.request-close(); }
+                return accept;
+            }
+            if root.busy { return reject; }
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+                if event.text == "f" || event.text == "F" {
+                    if root.raw-mode || expression-input.has-focus || find-input.has-focus || replace-input.has-focus || find-focus.has-focus { root.open-text-find(false); }
+                    else {
+                        root.close-text-find(false);
+                        if root.only-issues { root.only-issues = false; root.filter-entries(root.filter); }
+                        filter-input.focus(); filter-input.select-all();
+                    }
+                    return accept;
+                }
+                if event.text == "h" || event.text == "H" {
+                    if root.raw-mode || expression-input.has-focus || find-input.has-focus || replace-input.has-focus || find-focus.has-focus { root.open-text-find(true); }
+                    else { root.open-marked-replace(); }
+                    return accept;
+                }
+                if event.text == "z" || event.text == "Z" || event.text == "y" || event.text == "Y" {
+                    let redo = event.text == "y" || event.text == "Y";
+                    if full-text.has-focus || expression-input.has-focus {
+                        root.edit-history(redo); return accept;
+                    }
+                    if !root.raw-mode && !filter-input.has-focus && !find-input.has-focus && !replace-input.has-focus {
+                        root.replay-entry-edit(redo); return accept;
+                    }
+                }
+            }
+            if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && event.text == Key.F3 {
+                if root.find-open { root.run-text-find(event.modifiers.shift ? WordListFindAction.previous : WordListFindAction.next); }
+                else if !root.raw-mode && (root.only-issues || root.filter != "") { root.step-entry(event.modifiers.shift ? -1 : 1,true); }
+                return accept;
+            }
+            if (event.text == "s" || event.text == "S") && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta {
+                root.save(); return accept;
+            }
+            if (event.text == "g" || event.text == "G") && event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                root.locate-line(); return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0px; y: 0px; width: root.width; height: root.height;
+            padding-left: 13px; padding-right: 15px; padding-top: 12px; padding-bottom: 15px; spacing: 8px;
+            header-frame := ScrollView {
+                accessible-role: groupbox; accessible-label: "词表编辑工具";
+                horizontal-scrollbar-policy: always-off;
+                content-height: header-content.preferred-height + 8px;
+                content-width: self.visible-width;
+                height: min(header-content.preferred-height + 8px,max(80px,(root.height + 39px)*0.24));
+                private property <bool> show-tools: root.entries-expanded && !root.raw-mode;
+                changed show-tools => {
+                    if self.show-tools { self.content-y = min(0px,self.visible-height - self.content-height); }
+                }
+                Rectangle {
+                    x: 0px; y: 0px; width: header-frame.visible-width - 4px; height: header-frame.content-height;
+                    header-content := VerticalLayout {
+                        x: 0px; y: 0px;
+                        width: parent.width; height: self.preferred-height; spacing: 8px;
+                        Text {
+                            text: root.caption; min-height: 19px; color: root.ink;
+                            font-size: 16px; font-weight: 700; vertical-alignment: center; overflow: elide;
+                        }
+                        VerticalLayout {
+                            spacing: 0px;
+                            Rectangle {
+                                height: 40px;
+                                WordListDisclosure {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: 0px; y: -1px; width: parent.width + 2px; height: 39px;
+                                    caption: "匹配设置"; enabled: !root.panel-locked; expanded <=> root.settings-expanded;
+                                    panel: root.panel; ink: root.ink; line: root.border; highlight: root.selection;
+                                }
+                            }
+                            if root.settings-expanded : VerticalLayout {
+                                padding-left: 11px; padding-right: 10px; padding-top: 20px; padding-bottom: 13px; spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 0px; height: 32px;
+                                    CheckBox {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        width: 120px;
+                                        text: "每行都须满足"; Tooltip { text: @markdown("勾选后，词表中的每一行都需要满足；不勾选时，满足任意一行即可。"); } checked: root.settings.require-all; enabled: !root.panel-locked;
+                                        toggled => { root.change-setting(0, self.checked); }
+                                    }
+                                    Rectangle { width: 16px; }
+                                    if !root.name-source : CheckBox {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        width: 160px;
+                                        text: "仅统计符合条件的命中"; checked: root.settings.count-matched-rows; enabled: !root.panel-locked;
+                                        accessible-label: "正文词表计数方式：仅统计符合条件的命中";
+                                        toggled => { root.change-setting(1, self.checked); }
+                                    }
+                                    CheckBox {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        width: 147px;
+                                        text: "将样式引号作为引号"; Tooltip { text: @markdown("请与原软件使用的引号设置一致；修改后检查词表再保存。"); } checked: root.settings.normalize-quotes; enabled: !root.panel-locked;
+                                        toggled => { root.change-setting(2, self.checked); }
+                                    }
+                                    if root.name-source : Rectangle { width: 16px; }
+                                    if root.name-source : WordListFocusButton {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        width: 93px; height: 32px; text: "读取旧设置"; enabled: !root.panel-locked;
+                                        focus-request: root.legacy-read-focus;
+                                        clicked => { root.open-legacy-settings(); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                if !root.name-source : Text {
+                                    text: root.settings.count-matched-rows ? "只统计满足整行条件的命中位置，同一位置不重复计算。词表最多 512 行；文件较长或读取不完整时，次数可能显示为未确定。"
+                                        : "正文次数按本软件记录的位置统计，可能与旧软件报表口径不同。导入后请核对结果。";
+                                    color: root.muted; wrap: word-wrap;
+                                }
+                                if !root.name-source && root.settings.legacy-options-visible : Rectangle {
+                                    private property <length> line-length-width: root.settings.legacy-length < 0 ? 119px : 190px;
+                                    private property <length> after-read: read-old.x + read-old.width
+                                        + (root.legacy-read-status == "" ? 0px : 6px + read-state.width);
+                                    private property <bool> wrap-length: root.settings.legacy-length-visible
+                                        && self.width < self.after-read + 15px + self.line-length-width;
+                                    private property <length> length-x: self.wrap-length ? 0px : self.after-read + 15px;
+                                    private property <length> gap-start: root.settings.legacy-length-visible
+                                        ? self.length-x + self.line-length-width + 10px : self.after-read + 10px;
+                                    private property <bool> wrap-gap: self.width < self.gap-start + 115px;
+                                    private property <length> gap-y: (self.wrap-length ? 44px : 0px) + (self.wrap-gap ? 44px : 0px);
+                                    height: self.gap-y + 38px;
+                                    Text {
+                                        x: 0px; y: 3px; width: 78px; height: 32px;
+                                        text: "旧版相似方式"; color: root.ink; vertical-alignment: center;
+                                    }
+                                    legacy-profile := ComboBox {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        x: 86px; y: 3px; width: root.settings.legacy-profile < 0 ? 93px : 169px; height: 32px;
+                                        model: ["未指定", "较严格（原设置 0）", "适中（原设置 1）", "较宽松（原设置 2）"];
+                                        current-index: root.settings.legacy-profile + 1;
+                                        accessible-label: "旧版相似方式"; enabled: !root.panel-locked;
+                                        selected => { root.change-legacy-selection(false, self.current-index); }
+                                    }
+                                    read-old := WordListFocusButton {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        x: legacy-profile.x + legacy-profile.width + 8px; y: 0px; width: 93px; height: 38px;
+                                        text: "读取旧设置"; enabled: !root.panel-locked;
+                                        focus-request: root.legacy-read-focus;
+                                        clicked => { root.open-legacy-settings(); }
+                                    }
+                                    read-state := Text {
+                                        x: read-old.x + read-old.width + 6px; y: 0px;
+                                        width: min(150px, min(self.preferred-width, parent.width - self.x));
+                                        height: 38px; color: root.muted; vertical-alignment: center; wrap: word-wrap;
+                                        text: root.legacy-read-status;
+                                    }
+                                    if root.settings.legacy-length-visible : ComboBox {
+                                        changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                        x: parent.length-x; y: parent.wrap-length ? 44px : 0px; width: parent.line-length-width; height: 38px;
+                                        model: ["长行按原文查找", "按旧版切分（8,192 字符）", "按旧版切分（20,480 字符）"];
+                                        current-index: root.settings.legacy-length == 8192 ? 1 : root.settings.legacy-length == 20480 ? 2 : 0;
+                                        accessible-label: "旧词表长行处理"; enabled: !root.panel-locked;
+                                        selected => { root.change-legacy-selection(true, self.current-index); }
+                                    }
+                                    HorizontalLayout {
+                                        x: parent.wrap-gap ? 0px : parent.gap-start; y: parent.gap-y + 3px;
+                                        width: 115px; height: 32px; spacing: 5px;
+                                        Text {
+                                            width: 42px; text: "旧词距"; color: root.ink; vertical-alignment: center;
+                                        }
+                                        WordListLegacyGap {
+                                            changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                            width: 68px; height: 32px; text <=> root.legacy-gap-text;
+                                            accessible-label: "旧词表未注明时的词距"; enabled: !root.panel-locked;
+                                            focus-request: root.legacy-gap-focus;
+                                            edited => { root.change-legacy-gap(self.text); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        toolbar := Rectangle {
+                            property <length> locate-x: raw-choice.x + raw-choice.width + 8px;
+                            property <bool> wrap-locator: self.locate-x + 78px > self.width;
+                            property <length> find-x: self.wrap-locator ? 84px : self.locate-x + 84px;
+                            property <bool> wrap-find: self.find-x + 90px > self.width;
+                            height: self.wrap-locator || self.wrap-find ? 72px : 32px;
+                            HorizontalLayout {
+                                x: 0px; y: 1px; width: parent.width; height: 32px;
+                                if !root.raw-mode : Text {
+                                    width: 57px; text: "查找条目"; color: root.ink; vertical-alignment: center;
+                                }
+                                filter-input := LineEdit {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    visible: !root.raw-mode; width: root.raw-mode ? 0px : 165px;
+                                    text <=> root.filter; accessible-label: "在当前词表查找条目"; enabled: !root.panel-locked && !root.only-issues;
+                                    edited => { root.filter-entries(self.text); }
+                                }
+                                Rectangle { width: 10px; }
+                                if !root.raw-mode : Text {
+                                    min-width: 45px; horizontal-stretch: 0;
+                                    text: root.rows.length + " / " + root.line-count + " 条"; color: root.ink; vertical-alignment: center;
+                                }
+                                if !root.raw-mode : Rectangle { width: 10px; }
+                                raw-choice := CheckBox {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    width: 120px; text: "编辑全文"; checked: root.raw-mode; enabled: !root.panel-locked;
+                                    toggled => { root.switch-view(self.checked); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            locate-button := Button {
+                                changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                x: toolbar.wrap-locator ? 0px : toolbar.locate-x; y: toolbar.wrap-locator ? 41px : 1px;
+                                width: 78px; height: 32px; text: "定位行…"; Tooltip { text: @markdown("按源行号定位（Ctrl+G）"); } enabled: !root.panel-locked;
+                                clicked => { root.locate-line(); }
+                            }
+                            Button {
+                                changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                x: toolbar.wrap-find ? 0px : toolbar.find-x; y: toolbar.wrap-find || toolbar.wrap-locator ? 41px : 1px;
+                                width: 90px; height: 32px; text: "查找文字…"; enabled: !root.panel-locked && (root.raw-mode || root.selected-line > 0);
+                                clicked => { root.open-text-find(false); }
+                            }
+                        }
+                        if !root.raw-mode : Rectangle {
+                            private property <bool> wrap-history: self.width < 435px;
+                            private property <bool> wrap-tools: self.width < 535px;
+                            height: root.entries-expanded ? (self.wrap-tools ? 129px : 91px) : 24px;
+                            WordListDisclosure {
+                                changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                x: 0px; y: -6px; width: parent.width + 2px; height: 38px;
+                                caption: "条目操作"; enabled: !root.panel-locked; expanded <=> root.entries-expanded;
+                                panel: root.panel; ink: root.ink; line: root.border; highlight: root.selection;
+                            }
+                            if root.entries-expanded : Rectangle {
+                                width: parent.width; height: parent.height;
+                                Button {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: 11px; y: 53px; width: 80px; height: 38px;
+                                    text: "新增条目"; enabled: !root.panel-locked;
+                                    clicked => { root.open-visual(true); }
+                                }
+                                WordListFocusButton {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: 102px; y: 56px; width: 91px; height: 32px;
+                                    text: "粘贴多条…"; enabled: !root.panel-locked;
+                                    focus-request: root.paste-focus-request;
+                                    clicked => { root.open-paste(); }
+                                }
+                                Button {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: 199px; y: 56px; width: 106px; height: 32px;
+                                    text: root.visible-marked > 0 && root.visible-marked == root.rows.length ? "清除当前勾选" : "勾选当前显示";
+                                    enabled: !root.panel-locked && root.rows.length > 0;
+                                    clicked => { root.toggle-visible-marks(); }
+                                }
+                                Button {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: parent.width < 435px ? 11px : 311px; y: parent.width < 435px ? 94px : 56px;
+                                    width: 54px; height: 32px; text: "撤销"; Tooltip { text: @markdown("撤销上次条目操作（Ctrl+Z）"); } enabled: !root.panel-locked && root.entry-can-undo;
+                                    clicked => { root.replay-entry-edit(false); }
+                                }
+                                Button {
+                                    changed has-focus => { if self.has-focus { root.reveal-header(self.absolute-position.y,self.height); } }
+                                    x: parent.width < 435px ? 71px : 371px; y: parent.width < 435px ? 94px : 56px;
+                                    width: 54px; height: 32px; text: "重做"; Tooltip { text: @markdown("重做上次条目操作（Ctrl+Y）"); } enabled: !root.panel-locked && root.entry-can-redo;
+                                    clicked => { root.replay-entry-edit(true); }
+                                }
+                                WordListEntryTools {
+                                    x: parent.width >= 535px ? 436px : parent.width < 435px ? 136px : 11px;
+                                    y: parent.width >= 535px ? 53px : 91px;
+                                    width: 95px; height: 38px;
+                                    enabled: !root.panel-locked; dark: root.dark;
+                                    viewport-width: root.width; viewport-height: root.height;
+                                    state: root.entry-tool-state;
+                                    property <int> focus-request: root.entry-tools-focus-request;
+                                    changed focus-request => { self.focus-trigger(); }
+                                    opening => { root.prepare-entry-tools(); }
+                                    invoked(tool) => { root.entry-tool(tool); }
+                                }
+                                if root.total-marked > 0 : Text {
+                                    x: parent.width >= 535px ? 539px : parent.width < 435px ? 239px : 114px;
+                                    y: parent.width >= 535px ? 56px : 94px;
+                                    width: max(0px, parent.width - self.x); height: 32px; overflow: elide;
+                                    text: "当前显示已勾选 " + root.visible-marked + " 条" + (root.total-marked > root.visible-marked
+                                        ? "，另有 " + (root.total-marked - root.visible-marked) + " 条未显示" : "");
+                                    color: root.muted; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                spacing: root.find-open ? 8px : 0px;
+                find-focus := FocusScope {
+                    visible: root.find-open; height: self.visible ? (self.width < 690px ? 70px : 32px) + (root.show-replacement ? 36px : 0px) : 0px;
+                    private property <bool> compact: root.width < 718px;
+                    VerticalLayout {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            height: 32px; spacing: 6px;
+                            Text { width: 80px; text: root.raw-mode ? "查找全文" : "查找当前条目"; color: root.ink; vertical-alignment: center; }
+                            find-input := LineEdit {
+                                width: 155px; text <=> root.find-text; accessible-label: "在当前编辑文本中查找"; enabled: !root.panel-locked;
+                                edited => { root.find-status = ""; }
+                                key-pressed(event) => {
+                                    if event.text == Key.Return && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                                        root.run-text-find(event.modifiers.shift ? WordListFindAction.previous : WordListFindAction.next); return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
+                            Button { text: "上一处"; width: 65px; enabled: !root.panel-locked; clicked => { root.run-text-find(WordListFindAction.previous); } }
+                            Button { text: "下一处"; width: 65px; enabled: !root.panel-locked; clicked => { root.run-text-find(WordListFindAction.next); } }
+                            if !find-focus.compact : HorizontalLayout {
+                                spacing: 6px;
+                                CheckBox { text: "区分大小写"; checked <=> root.find-case; enabled: !root.panel-locked; }
+                                CheckBox { text: "显示替换"; checked <=> root.show-replacement; enabled: !root.panel-locked; }
+                                Button { text: "关闭查找"; enabled: !root.panel-locked; clicked => { root.close-text-find(true); } }
+                                Text { text: root.find-status; color: root.muted; vertical-alignment: center; overflow: elide; }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if find-focus.compact : HorizontalLayout {
+                            height: 34px; spacing: 6px;
+                            CheckBox { text: "区分大小写"; checked <=> root.find-case; enabled: !root.panel-locked; }
+                            CheckBox { text: "显示替换"; checked <=> root.show-replacement; enabled: !root.panel-locked; }
+                            Button { text: "关闭查找"; enabled: !root.panel-locked; clicked => { root.close-text-find(true); } }
+                            Text { text: root.find-status; color: root.muted; vertical-alignment: center; overflow: elide; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            visible: root.show-replacement;
+                            height: root.show-replacement ? 32px : 0px; spacing: 6px;
+                            Text { text: "替换为"; color: root.ink; vertical-alignment: center; }
+                            replace-input := LineEdit { width: 155px; text <=> root.replacement-text; accessible-label: "替换文字"; enabled: !root.panel-locked; }
+                            Button { text: "替换此处"; width: 78px; enabled: !root.panel-locked; clicked => { root.run-text-find(WordListFindAction.replace); } }
+                            Button { text: "全部替换…"; width: 94px; enabled: !root.panel-locked; clicked => { root.run-text-find(WordListFindAction.replace-all); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+                editor-scroll := ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height,root.raw-mode ? 48px : self.width < 640px ? 236px : 130px);
+                Rectangle {
+                    x: 0px; y: 0px;
+                    width: editor-scroll.visible-width; height: editor-scroll.content-height;
+                    property <bool> narrow: self.width < 640px;
+                    property <length> table-width: self.narrow ? self.width : (self.width + 4px) * 0.6;
+                    property <length> table-height: self.narrow ? (self.height - 8px) / 3 : self.height;
+                    full-text := WordListText {
+                        visible: root.raw-mode && !root.row-panel-open;
+                        width: parent.width; height: parent.height;
+                        wrap: no-wrap; text <=> root.raw-text; read-only: root.busy;
+                        label: "编辑词表全文"; dark: root.dark;
+                        edited => { root.edit-raw(self.text); }
+                        history(redo) => { root.edit-history(redo); }
+                    }
+                    entry-pane := Rectangle {
+                        visible: !root.raw-mode && !root.row-panel-open;
+                        x: -1px; y: 0px;
+                        width: parent.table-width; height: parent.table-height;
+                        background: root.panel; border-color: root.border; border-width: 1px; border-radius: 4px; clip: true;
+                        entries-focus := FocusScope {
+                            width: parent.width; height: parent.height;
+                            capture-key-pressed(event) => {
+                                if root.panel-locked || root.raw-mode || event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta { return reject; }
+                                if event.text == Key.F2 && expression-input.enabled {
+                                    root.focus-expression();
+                                    return accept;
+                                }
+                                if event.text == Key.Delete {
+                                    if root.visible-marked > 0 {
+                                        root.prepare-entry-tools();
+                                        root.entry-tool(WordListTool.delete-marked);
+                                    }
+                                    return accept;
+                                }
+                                if root.rows.length == 0 { return reject; }
+                                let page = max(1, floor(entries-view.height / 47px));
+                                let step = event.text == Key.Home ? -root.rows.length : event.text == Key.End ? root.rows.length :
+                                    event.text == Key.PageDown ? page : event.text == Key.PageUp ? -page :
+                                    event.text == Key.UpArrow ? -1 : event.text == Key.DownArrow ? 1 : 0;
+                                if step == 0 { return reject; }
+                                root.step-entry(step,false);
+                                return accept;
+                            }
+                            VerticalLayout {
+                                padding: 1px;
+                                Rectangle {
+                                    height: 28px; background: root.heading;
+                                    HorizontalLayout {
+                                        Rectangle {
+                                            width: 54px;
+                                            Text { x: 4px; height: parent.height; text: "勾选"; color: root.ink; font-weight: 650; vertical-alignment: center; }
+                                        }
+                                        Rectangle {
+                                            width: 56px;
+                                            Text { x: 4px; height: parent.height; text: "源行"; color: root.ink; font-weight: 650; vertical-alignment: center; }
+                                            Text {
+                                                x: 35px; height: parent.height; visible: root.entry-sort-column == 1;
+                                                text: root.entry-sort-descending ? "▾" : "▴";
+                                                color: root.ink; vertical-alignment: center; accessible-role: none;
+                                            }
+                                            accessible-role: button; accessible-label: "源行";
+                                            accessible-action-default => { if !root.panel-locked { root.entry-tool(sort-line); } }
+                                            TouchArea { enabled: !root.panel-locked; clicked => { root.entry-tool(sort-line); } }
+                                        }
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            Text { x: 4px; height: parent.height; text: "条目"; color: root.ink; font-weight: 650; vertical-alignment: center; }
+                                            Text {
+                                                x: 35px; height: parent.height; visible: root.entry-sort-column == 2;
+                                                text: root.entry-sort-descending ? "▾" : "▴";
+                                                color: root.ink; vertical-alignment: center; accessible-role: none;
+                                            }
+                                            accessible-role: button; accessible-label: "条目";
+                                            accessible-action-default => { if !root.panel-locked { root.entry-tool(sort-text); } }
+                                            TouchArea { enabled: !root.panel-locked; clicked => { root.entry-tool(sort-text); } }
+                                        }
+                                    }
+                                }
+                                entries-view := ListView {
+                                    vertical-stretch: 1; accessible-role: list; accessible-label: "词表条目";
+                                    for item in root.rows : Rectangle {
+                                        height: 47px; border-width: 1px; border-color: root.border;
+                                        background: item.line == root.selected-line ? root.selection : root.panel;
+                                        accessible-role: list-item; accessible-label: "第 " + item.line + " 行 " + item.expression;
+                                        accessible-item-selected: item.line == root.selected-line; accessible-item-selectable: true;
+                                        accessible-action-default => { if !root.busy { entries-focus.focus(); root.select-entry(item.line); } }
+                                        TouchArea { enabled: !root.busy; clicked => { entries-focus.focus(); root.select-entry(item.line); } }
+                                        HorizontalLayout {
+                                            padding: 1px;
+                                            Rectangle {
+                                                width: 53px; border-color: root.border; border-width: 1px;
+                                                CheckBox {
+                                                    x: 12px; y: (parent.height - self.height) / 2; height: 30px; width: 30px;
+                                                    checked: item.marked; enabled: !root.busy;
+                                                    accessible-label: "勾选第 " + item.line + " 行";
+                                                    toggled => { root.mark-entry(item.line, self.checked); }
+                                                }
+                                            }
+                                            Rectangle {
+                                                width: 56px; border-color: root.border; border-width: 1px;
+                                                Text { x: 4px; y: 0px; height: 16px; text: item.line; color: root.ink; vertical-alignment: center; accessible-role: none; }
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                Text { x: 4px; y: 0px; width: parent.width - 8px; height: 16px; text: item.expression; color: root.ink; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        visible: !root.raw-mode && !root.row-panel-open;
+                        x: parent.narrow ? 0px : parent.table-width + 7px;
+                        y: parent.narrow ? parent.table-height + 8px : 0px;
+                        width: parent.width - self.x; height: parent.height - self.y;
+                        spacing: 7px;
+                        Rectangle {
+                            height: 32px;
+                            Text {
+                                x: 0px; y: 0px; height: parent.height;
+                                text: root.selected-line > 0 ? "第 " + root.selected-line + " 行" : "选择条目";
+                                color: root.ink; vertical-alignment: center;
+                            }
+                            visual-button := Button {
+                                x: 49px; y: 0px; width: 80px; height: 32px;
+                                text: "可视编辑"; enabled: !root.panel-locked && root.selected-line > 0;
+                                clicked => { root.open-visual(false); }
+                            }
+                            trial-button := Button {
+                                x: 135px; y: 0px; width: 80px; height: 32px;
+                                text: "试查本条"; enabled: !root.panel-locked && root.selected-line > 0 && root.expression != "";
+                                clicked => { root.open-trial(); }
+                            }
+                            explain-button := Button {
+                                x: 215px; y: 0px; width: 40px; height: 34px;
+                                text: "说明"; enabled: !root.panel-locked && root.selected-line > 0;
+                                clicked => {
+                                    if explanation.is-open { explanation.close(); }
+                                    else { root.explain-row(); explanation.show(); }
+                                }
+                            }
+                            explanation := PopupWindow {
+                                width: 320px; height: explanation-expanded ? 139px : 44px;
+                                x: min(explain-button.x, parent.width - 320px); y: explain-button.height;
+                                close-policy: close-on-click-outside;
+                                property <bool> explanation-expanded: true;
+                                Rectangle {
+                                    background: root.panel; border-color: root.border; border-width: 1px;
+                                    VerticalLayout {
+                                        padding: 8px; spacing: 4px;
+                                        WordListDisclosure {
+                                            height: 30px; caption: "条件说明"; expanded <=> explanation.explanation-expanded;
+                                            panel: root.panel; ink: root.ink; line: root.border; highlight: root.selection;
+                                        }
+                                        if explanation.explanation-expanded : TextEdit {
+                                            read-only: true; wrap: word-wrap; text: root.trial-result.description != "" ? root.trial-result.description : root.trial-result.status;
+                                            accessible-label: "当前条目条件说明";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            expression-input := WordListText {
+                                x: 3px; width: parent.width - 6px; height: parent.height;
+                                text <=> root.expression; label: "编辑当前条目的表达式"; dark: root.dark;
+                                enabled: root.selected-line > 0 && !root.panel-locked; read-only: root.busy; wrap: word-wrap;
+                                edited => { root.edit-entry(self.text); }
+                                history(redo) => { root.edit-history(redo); }
+                            }
+                        }
+                    }
+                    row-trial := WordListTrialPanel {
+                        visible: root.trial-open; x: -1px; y: 0px; width: parent.width + 4px; height: parent.height + 8px;
+                        source-line: root.selected-line; expression: root.expression; subject: root.trial-subject;
+                        body: !root.name-source; ink: root.ink; muted: root.muted; result: root.trial-result;
+                        sources: root.trial-sources; dark: root.dark; file-busy: root.busy;
+                        samples-edited => { root.verify-trial(false); }
+                        choose-example-file(save) => { root.choose-trial-example-file(save); }
+                        more-examples => { root.open-trial-examples(); }
+                        verify => { root.verify-trial(true); }
+                        back => { root.leave-trial(); }
+                    }
+                    row-visual := WordListVisualPanel {
+                        visible: root.visual-open; x: -1px; y: 0px; width: parent.width + 4px; height: parent.height + 8px;
+                        source-line: root.selected-line; new-entry: root.visual-new;
+                        waiting: root.visual-waiting; status: root.visual-status;
+                        rows: root.visual-rows; selection: root.visual-selection;
+                        pattern-mode: root.visual-pattern-mode; pattern-parts: root.visual-pattern-parts;
+                        tools: root.visual-tools; tools-height: root.visual-tools-height;
+                        ink: root.ink; paper: root.dark ? #192330 : #f4f6f8;
+                        highlight: root.selection; inactive-highlight: root.dark ? #243349 : #f0f0f0;
+                        resized => { root.resize-visual(); }
+                        select(index, toggle) => { root.select-visual(index, toggle); }
+                        tree-direction(right) => { root.visual-direction(right); }
+                        feature(action) => { root.visual-action(action); }
+                        relation(index) => { root.visual-relation(index); }
+                        edit-field(field, text) => { root.edit-visual(field, text); }
+                        edit-pattern(action, row, value) => { return root.edit-visual-pattern(action, row, value); }
+                        apply => { root.apply-visual(); }
+                        cancel => { root.leave-visual(); }
+                    }
+                }
+            }
+            }
+            if !root.row-panel-open && (root.status != "" || root.visual-waiting) : status-scroll := ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                height: min(56px,status-line.preferred-height);
+                status-line := Text {
+                    x: 0px; y: 0px; width: status-scroll.visible-width; height: self.preferred-height;
+                    text: root.visual-waiting ? "正在读取当前条目…" : root.status; color: root.muted; wrap: word-wrap;
+                    accessible-live-region: polite;
+                }
+            }
+            if !root.row-panel-open && root.issue-count != "" : HorizontalLayout {
+                height: 32px; spacing: 8px;
+                if !root.raw-mode : CheckBox {
+                    text: "仅显示问题条目（" + root.issue-count + " 行）";
+                    checked <=> root.only-issues; enabled: !root.panel-locked;
+                    toggled => { root.filter-entries(root.filter); }
+                }
+                Button { text: "下一处问题"; enabled: !root.panel-locked; clicked => { root.select-issue(-1); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            issues-focus := FocusScope {
+                visible: !root.row-panel-open && root.issues.length > 0;
+                height: self.visible ? min(root.height < 470px ? 29px : 95px, 29px * root.issues.length) : 0px;
+                issue-list := ListView {
+                    width: parent.width; height: parent.height;
+                    accessible-role: list; accessible-label: "词表错误位置";
+                    for issue[i] in root.issues : Button {
+                        height: 29px; text: issue.line > 0 ? "第 " + issue.line + " 行" +
+                            (issue.column > 0 ? "，第 " + issue.column + " 列附近" : "") + "：" + issue.reason : issue.reason;
+                        primary: i == root.issue-index;
+                        enabled: issue.line > 0 && !root.busy; clicked => { root.select-issue(i); }
+                    }
+                }
+            }
+            if !root.row-panel-open : HorizontalLayout {
+                padding-top: 8px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "检查修改"; width: 80px; height: 32px; enabled: root.changed-draft && !root.panel-locked; clicked => { root.check(); } }
+                Button { text: "关闭"; width: 82px; height: 32px; enabled: !root.busy || root.checking; clicked => { root.request-close(); } }
+                Button { text: "保存"; width: 82px; height: 32px; primary: true; enabled: root.changed-draft && !root.panel-locked && root.can-save; clicked => { root.save(); } }
+            }
+        }
+    }
+}

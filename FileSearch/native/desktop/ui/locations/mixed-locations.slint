@@ -1,0 +1,177 @@
+import { Button, CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
+
+component RangeText inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> read-only <=> input.read-only;
+    in-out property <string> text <=> input.text;
+    private property <length> scrollbar-inset: input.preferred-width + 2px > viewport.visible-width ? 10px : 0px;
+    callback edited;
+
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-read-only: root.read-only;
+    accessible-value <=> root.text;
+    accessible-action-set-value(value) => { if !root.read-only { root.text = value; root.scroll-to-start(); root.edited(); } }
+    accessible-action-set-selection-offsets(anchor, focus) => { input.set-selection-offsets(anchor, focus); }
+
+    public function scroll-to-start() {
+        input.set-selection-offsets(0, 0);
+        viewport.content-x = 0px;
+        viewport.content-y = 0px;
+    }
+
+    border-width: 1px;
+    border-radius: 4px;
+    border-color: input.has-focus ? (root.dark ? #78aee9 : #0065ad) :
+        root.read-only ? (root.dark ? #596677 : #d6dce5) : (root.dark ? #8796ab : #697c9c);
+    background: root.dark ? (root.read-only ? #273241 : #212b39) : (root.read-only ? #f8f8f8 : #ffffff);
+    ContextMenuArea {
+        Menu {
+            if !root.read-only : MenuItem { title: "撤销"; activated => { input.undo(); } }
+            if !root.read-only : MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
+            if !root.read-only : MenuItem { title: "粘贴"; activated => { input.paste(); } }
+            MenuItem { title: "全选"; enabled: root.text != ""; activated => { input.select-all(); } }
+        }
+        viewport := ScrollView {
+            x: 10px; y: 5px; width: max(0px, parent.width - 20px); height: max(0px, parent.height - 10px);
+            content-width: max(self.visible-width, input.preferred-width + 2px);
+            // The horizontal scrollbar overlays the viewport. Reserve its space when text overflows.
+            content-height: max(self.visible-height, input.preferred-height + root.scrollbar-inset);
+            input := TextInput {
+                width: viewport.content-width; height: viewport.content-height - root.scrollbar-inset;
+                single-line: false; wrap: no-wrap; vertical-alignment: center;
+                color: root.dark ? #eef3fa : #172334;
+                selection-background-color: root.dark ? #35678e : #91c3e4;
+                selection-foreground-color: root.dark ? #ffffff : #172334;
+                page-height: viewport.visible-height;
+                accessible-role: none;
+                edited => { root.edited(); }
+                cursor-position-changed(position) => {
+                    if position.x + viewport.content-x < 0px { viewport.content-x = -position.x; }
+                    else if position.x + viewport.content-x > viewport.visible-width - 2px {
+                        viewport.content-x = max(viewport.visible-width - viewport.content-width, viewport.visible-width - 2px - position.x);
+                    }
+                    if position.y + viewport.content-y < 0px { viewport.content-y = -position.y; }
+                    else if position.y + viewport.content-y > viewport.visible-height - root.scrollbar-inset - 18px {
+                        viewport.content-y = max(viewport.visible-height - viewport.content-height,
+                            viewport.visible-height - root.scrollbar-inset - 18px - position.y);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MixedLocationWindow inherits Window {
+    title: "输入位置和范围";
+    preferred-width: 724px;
+    preferred-height: 611px;
+    min-width: 464px;
+    min-height: 421px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in property <bool> dark;
+    background: root.dark ? #212b39 : #ffffff;
+    private property <color> ink: root.dark ? #eef3fa : #1d2a3c;
+    private property <string> mode-help: "高级样式支持部分正则写法；文字组合支持 AND、OR、NOT。";
+    private property <string> repeat-help: "保存后每次开始会重新读取位置；所选匹配方式也用于本次和公共位置清单。";
+
+    in-out property <string> expression <=> expression-input.text;
+    in-out property <int> mode <=> mode-choice.current-index;
+    in-out property <bool> repeat <=> repeat-choice.checked;
+    in property <string> preview;
+    in property <string> status;
+    in property <string> adopt-label: "加入当前条件";
+    in property <bool> reading;
+    in property <bool> closing;
+    in property <bool> applying;
+    in property <bool> can-adopt;
+    private property <bool> editable: !root.closing && !root.applying;
+
+    callback inputs-changed();
+    callback expand();
+    callback adopt();
+    callback dismiss();
+    callback preview-finished(string, string);
+    callback adopt-finished(string);
+
+    public function focus-expression() { expression-input.scroll-to-start(); expression-input.focus(); }
+    changed preview => { preview-box.scroll-to-start(); }
+    changed status => { status-box.content-y = 0px; }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 0px;
+        VerticalLayout {
+            padding-bottom: 8px;
+            Text {
+                text: "每行输入一个位置，也可用分号分隔。排除位置前加 !，引用清单前加 =。\n按目录限制时，包含条件前加 +，排除条件前加 -。先预览，再加入。";
+                color: root.ink; wrap: word-wrap;
+            }
+        }
+        mode-choice := ComboBox {
+            height: 32px;
+            model: ["普通文字", "高级样式", "文字组合"];
+            enabled: root.editable;
+            accessible-label: "目录条件匹配方式";
+            accessible-description: root.mode-help;
+            Tooltip { text: @markdown("\{root.mode-help}"); }
+            selected => { root.inputs-changed(); }
+        }
+        Rectangle {
+            min-height: 182px;
+            vertical-stretch: 1;
+            expression-input := RangeText {
+                y: 6px; width: parent.width; height: max(90px, (parent.height - 12px) * 0.4);
+                dark: root.dark;
+                read-only: !root.editable;
+                accessible-label: "位置和范围";
+                edited => { root.inputs-changed(); }
+            }
+            preview-box := RangeText {
+                y: expression-input.y + expression-input.height + 6px;
+                width: parent.width; height: parent.height - self.y;
+                dark: root.dark;
+                text: root.preview;
+                read-only: true;
+                accessible-label: "展开结果预览";
+            }
+        }
+        VerticalLayout {
+            padding-top: 5px;
+            padding-left: 9px;
+            repeat-choice := CheckBox {
+                height: 29px;
+                text: "每次开始时重新展开位置（匹配方式同步用于其他清单）";
+                enabled: root.editable;
+                accessible-description: root.repeat-help;
+                Tooltip { text: @markdown("\{root.repeat-help}"); }
+                toggled => { root.inputs-changed(); }
+            }
+        }
+        status-box := ScrollView {
+            height: root.status == "" ? 0px : min(94px, status-text.preferred-height + 4px);
+            visible: root.status != "";
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: status-text.preferred-height + 4px;
+            status-text := Text {
+                width: parent.content-width;
+                y: 2px;
+                text: root.status;
+                color: root.ink;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            padding-top: 5px;
+            alignment: end;
+            spacing: 6px;
+            Button { text: "展开并预览"; width: 82px; height: 32px; enabled: root.editable && !root.reading; clicked => { root.expand(); } }
+            Button { text: root.adopt-label; width: 94px; height: 32px; enabled: root.editable && root.can-adopt; clicked => { root.adopt(); } }
+            Button { text: "取消/关闭"; width: 75px; height: 32px; enabled: root.editable; clicked => { root.dismiss(); } }
+        }
+    }
+}

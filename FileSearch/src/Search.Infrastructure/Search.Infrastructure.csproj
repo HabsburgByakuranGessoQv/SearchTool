@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Search.Application/Search.Application.csproj" />
+    <ProjectReference Include="../Search.Contracts/Search.Contracts.csproj" />
+    <ProjectReference Include="../Search.LocalFiles/Search.LocalFiles.csproj" />
+    <InternalsVisibleTo Include="Search.CoreHost" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+  </ItemGroup>
+</Project>
+

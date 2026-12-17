@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <!-- Explicit development-only candidate. The released build never includes this route. -->
+  <PropertyGroup Condition="'$(EnableRustLiteralExperiment)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_RUST_LITERAL_EXPERIMENT</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(EnablePatternPrefilterExperiment)' == 'true'">
+    <DefineConstants>$(DefineConstants);SEARCHTOOL_PATTERN_PREFILTER_EXPERIMENT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data/pinyin-unihan-17.tsv" LogicalName="Search.Engine.Pinyin.17.tsv" />
+    <None Update="Data/UNICODE-PINYIN-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" TargetPath="licenses/Unicode-Pinyin.txt" />
+    <None Update="Data/pinyin-unihan-17.json" CopyToOutputDirectory="PreserveNewest" TargetPath="licenses/Unicode-Pinyin-source.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Search.Application" />
+  </ItemGroup>
+</Project>

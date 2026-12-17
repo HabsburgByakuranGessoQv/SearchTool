@@ -1,0 +1,788 @@
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { BodyScopePanel } from "body-scope.slint";
+import { TypeChoice } from "type-choice.slint";
+import { ScanTextField } from "scan-text-field.slint";
+import { DateInput } from "date-input.slint";
+import { FolderConditionRow } from "../locations/folder-condition-editor.slint";
+import { InputIndex, InputIndexPanel } from "../index/input-index.slint";
+
+export global AdvancedDraft {
+    in-out property <bool> include-subfolders: true;
+    in-out property <bool> body-scope-file-name;
+    in-out property <bool> body-scope-folder;
+    in-out property <bool> body-scope-per-line;
+    in-out property <bool> body-scope-limit-lines;
+    in-out property <string> body-scope-first: "1";
+    in-out property <string> body-scope-last;
+    in-out property <bool> scan-name-case;
+    in-out property <string> scan-extensions;
+    in-out property <string> scan-minimum;
+    in-out property <string> scan-maximum;
+    in-out property <string> scan-minimum-source;
+    in-out property <string> scan-maximum-source;
+    in-out property <int> scan-target;
+    in-out property <int> type-preset-index;
+    in-out property <[string]> type-preset-labels: ["自定义类型"];
+    in-out property <[string]> type-preset-hints;
+    in-out property <int> type-preset-focus;
+    callback choose-type-preset(int);
+    in-out property <int> scan-readonly;
+    in-out property <int> scan-hidden;
+    in-out property <int> scan-system;
+    in-out property <int> scan-archive-attribute;
+    in-out property <int> scan-compressed;
+    in-out property <int> scan-encrypted;
+    in-out property <int> scan-sparse;
+    in-out property <int> scan-not-indexed;
+    in-out property <bool> scan-archives;
+    in-out property <bool> scan-mail;
+    in-out property <bool> scan-expand-tar;
+    in-out property <int> scan-date-kind;
+    in-out property <int> scan-date-mode;
+    in-out property <string> scan-date-after;
+    in-out property <string> scan-date-before;
+    in-out property <string> scan-date-after-source;
+    in-out property <string> scan-date-before-source;
+    in-out property <string> scan-recent-days: "7";
+    in-out property <string> scan-custom-dates;
+    in-out property <int> custom-date-focus;
+    callback edit-custom-dates();
+    in-out property <int> scan-speed: 1;
+    in-out property <int> scan-cpu;
+    in-out property <int> scan-read;
+    in-out property <int> scan-strategy;
+    in-out property <bool> scan-defer-counts;
+    in-out property <int> scan-resource-focus;
+    callback edit-scan-resources();
+    out property <bool> execution-active: self.scan-speed != 1 || self.scan-cpu != 0 || self.scan-read != 0
+        || self.scan-strategy != 0 || self.scan-defer-counts;
+    in-out property <int> scan-encoding;
+    in-out property <int> scan-line-endings;
+    in-out property <bool> scan-unknown-text;
+    in-out property <int> scan-document-mode;
+    in-out property <string> scan-disabled-readers;
+    in-out property <string> scan-filter-readers;
+    in-out property <string> scan-converter-readers;
+    callback limit-disabled-readers(string) -> string;
+    out property <bool> unavailable-readers: self.scan-filter-readers != "" || self.scan-converter-readers != "";
+    out property <bool> reader-active: self.scan-encoding != 0 || self.scan-line-endings != 0 || self.scan-unknown-text
+        || self.scan-document-mode != 0 || self.has-value(self.scan-disabled-readers) || self.unavailable-readers;
+    in-out property <string> scan-excluded-locations;
+    in-out property <string> scan-folder-include;
+    in-out property <string> scan-folder-exclude;
+    in-out property <bool> scan-folder-case;
+    in-out property <int> scan-folder-mode;
+    in-out property <[FolderConditionRow]> scan-folder-groups;
+    in-out property <string> folder-summary: "不限";
+    in-out property <int> folder-editor-focus;
+    in-out property <int> excluded-picker-focus;
+    callback edit-folder-condition();
+    callback pick-excluded-locations();
+    pure callback has-value(string) -> bool;
+    public pure function join-labels(a: string, b: string) -> string {
+        return a == "" ? b : b == "" ? a : a + " · " + b;
+    }
+    out property <string> type-label: self.scan-target > 0 || self.has-value(self.scan-extensions) ? "类型" : "";
+    out property <string> date-label: self.scan-date-mode > 0 || self.has-value(self.scan-date-after)
+        || self.has-value(self.scan-date-before) ? "日期" : "";
+    out property <string> size-label: self.has-value(self.scan-minimum) || self.has-value(self.scan-maximum) ? "大小" : "";
+    out property <string> flags-label: self.scan-readonly > 0 || self.scan-hidden > 0 || self.scan-system > 0
+        || self.scan-archive-attribute > 0 || self.scan-compressed > 0 || self.scan-encrypted > 0
+        || self.scan-sparse > 0 || self.scan-not-indexed > 0 ? "文件属性" : "";
+    out property <string> attributes-summary: self.join-labels(self.join-labels(self.date-label, self.size-label), self.flags-label);
+    out property <string> paths-summary: self.join-labels(self.folder-summary != "不限" ? "所在目录" : "",
+        self.has-value(self.scan-excluded-locations) ? "排除位置" : "");
+    out property <string> schedule-summary: self.join-labels(self.execution-active ? "扫描安排" : "",
+        InputIndex.enabled ? "输入预查" : "");
+    public pure function scope-labels(result-location: bool, body-active: bool) -> string {
+        let recursive = !result-location && !self.include-subfolders ? "不含子文件夹" : "";
+        let archives = !result-location && self.scan-archives ? "压缩包" : "";
+        let mail = !result-location && self.scan-mail ? "邮件附件" : "";
+        let names = self.scan-name-case ? "文件名区分大小写" : "";
+        return self.join-labels(self.join-labels(recursive, self.join-labels(archives, mail)),
+            self.join-labels(names, body-active ? "正文范围" : ""));
+    }
+    public pure function more-summary(result-location: bool, body-active: bool) -> string {
+        let basic = self.join-labels(self.type-label, self.attributes-summary);
+        let scope = self.join-labels(self.paths-summary, self.scope-labels(result-location, body-active));
+        let options = self.join-labels(self.reader-active ? "读取方式" : "", self.schedule-summary);
+        return self.join-labels(self.join-labels(basic, scope), options);
+    }
+    callback preview-input-changed();
+    changed include-subfolders => { self.preview-input-changed(); }
+    changed body-scope-file-name => { self.preview-input-changed(); }
+    changed body-scope-folder => { self.preview-input-changed(); }
+    changed body-scope-per-line => { self.preview-input-changed(); }
+    changed body-scope-limit-lines => { self.preview-input-changed(); }
+    changed body-scope-first => { self.preview-input-changed(); }
+    changed body-scope-last => { self.preview-input-changed(); }
+    changed scan-name-case => { self.preview-input-changed(); }
+    changed scan-extensions => { self.preview-input-changed(); }
+    changed scan-minimum => { self.preview-input-changed(); }
+    changed scan-maximum => { self.preview-input-changed(); }
+    changed scan-target => { self.preview-input-changed(); }
+    changed scan-readonly => { self.preview-input-changed(); }
+    changed scan-hidden => { self.preview-input-changed(); }
+    changed scan-system => { self.preview-input-changed(); }
+    changed scan-archive-attribute => { self.preview-input-changed(); }
+    changed scan-compressed => { self.preview-input-changed(); }
+    changed scan-encrypted => { self.preview-input-changed(); }
+    changed scan-sparse => { self.preview-input-changed(); }
+    changed scan-not-indexed => { self.preview-input-changed(); }
+    changed scan-archives => { self.preview-input-changed(); }
+    changed scan-mail => { self.preview-input-changed(); }
+    changed scan-expand-tar => { self.preview-input-changed(); }
+    changed scan-date-kind => { self.preview-input-changed(); }
+    changed scan-date-mode => { self.preview-input-changed(); }
+    changed scan-date-after => { self.preview-input-changed(); }
+    changed scan-date-before => { self.preview-input-changed(); }
+    changed scan-recent-days => { self.preview-input-changed(); }
+    changed scan-custom-dates => { self.preview-input-changed(); }
+    changed scan-speed => { self.preview-input-changed(); }
+    changed scan-cpu => { self.preview-input-changed(); }
+    changed scan-read => { self.preview-input-changed(); }
+    changed scan-encoding => { self.preview-input-changed(); }
+    changed scan-line-endings => { self.preview-input-changed(); }
+    changed scan-unknown-text => { self.preview-input-changed(); }
+    changed scan-document-mode => { self.preview-input-changed(); }
+    changed scan-disabled-readers => { self.preview-input-changed(); }
+    changed scan-filter-readers => { self.preview-input-changed(); }
+    changed scan-converter-readers => { self.preview-input-changed(); }
+    changed scan-excluded-locations => { self.preview-input-changed(); }
+    changed scan-folder-include => { self.preview-input-changed(); }
+    changed scan-folder-exclude => { self.preview-input-changed(); }
+    changed scan-folder-case => { self.preview-input-changed(); }
+    changed scan-folder-mode => { self.preview-input-changed(); }
+    changed scan-folder-groups => { self.preview-input-changed(); }
+}
+
+component AttributeChoice inherits HorizontalLayout {
+    in property <string> caption;
+    in property <string> label;
+    in property <string> hint;
+    in property <length> label-width: 28px;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> highlight;
+    in property <bool> available;
+    in property <length> band-width;
+    in property <length> after-x;
+    in property <length> after-y;
+    in-out property <int> selected;
+    private property <bool> wraps: root.after-x + root.width > root.band-width;
+    x: self.wraps ? 0px : self.after-x;
+    y: self.wraps ? self.after-y + 36px : self.after-y;
+    width: self.label-width + 70px;
+    height: 32px;
+    spacing: 5px;
+    Text { text: root.caption; width: root.label-width; color: root.ink; vertical-alignment: center; }
+    TypeChoice {
+        width: 65px;
+        label: root.label;
+        choices: ["不限", "是", "否"];
+        hints: root.hint == "" ? [] : [root.hint, root.hint, root.hint];
+        current-index <=> root.selected;
+        ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+        enabled: root.available;
+    }
+}
+
+component ScanExecutionBand inherits Rectangle {
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> muted;
+    in property <color> line;
+    in property <color> highlight;
+    in property <bool> available;
+    private property <bool> strategy-wrap: speed.width + strategy.width + 3px > self.width;
+    private property <bool> defer-wrap: strategy.x + strategy.width + defer.width + 11px > self.width;
+    private property <length> row-height: root.strategy-wrap ? 32px : 38px;
+    private property <length> inset: (root.row-height - 32px) / 2;
+    height: defer-row.y + root.row-height;
+
+    speed := Rectangle {
+        x: 0px; y: 0px; width: 235px; height: root.row-height;
+        Text {
+            x: 0px; y: root.inset; width: 52px; height: 32px;
+            text: "扫描速度"; color: root.ink; vertical-alignment: center;
+            accessible-role: text; accessible-label: self.text;
+        }
+        TypeChoice {
+            x: 55px; y: root.inset; height: 32px; label: "扫描速度"; width: 124px;
+            choices: ["少占资源", "均衡", "优先速度"];
+            hint: "用于新开始的扫描。少占资源便于同时处理其他工作；优先速度可能增加电脑负担。";
+            current-index <=> AdvancedDraft.scan-speed; enabled: root.available;
+            ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+        }
+        resources := Rectangle {
+            x: 185px; y: 0px; width: 50px; height: root.row-height; border-radius: 4px;
+            background: resource-touch.has-hover && root.available ? root.highlight : transparent;
+            border-width: resource-keyboard.has-focus ? 1px : 0px; border-color: root.ink;
+            forward-focus: resource-keyboard;
+            accessible-role: button; accessible-label: "调整扫描占用"; accessible-enabled: root.available;
+            accessible-description: "处理器用量上限：" + (AdvancedDraft.scan-cpu == 0 ? "不限" : AdvancedDraft.scan-cpu + "%")
+                + "\n读取速度上限：" + (AdvancedDraft.scan-read == 0 ? "不限" : AdvancedDraft.scan-read + " MB/s");
+            accessible-action-default => {
+                if root.available { AdvancedDraft.edit-scan-resources(); }
+            }
+            Text {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                text: "调整…"; font-size: 12px; color: root.muted;
+                opacity: root.available ? 1 : 0.55;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            resource-keyboard := FocusScope {
+                enabled: root.available;
+                key-pressed(event) => {
+                    if event.text == Key.Return || event.text == " " {
+                        AdvancedDraft.edit-scan-resources();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            resource-touch := TouchArea {
+                enabled: root.available;
+                clicked => {
+                    resource-keyboard.focus();
+                    AdvancedDraft.edit-scan-resources();
+                }
+            }
+            Tooltip { Text { text: resources.accessible-description; } }
+        }
+    }
+    private property <int> focus-request: AdvancedDraft.scan-resource-focus;
+    changed focus-request => { resources.focus(); }
+
+    strategy := Rectangle {
+        x: root.strategy-wrap ? 0px : speed.width + 3px;
+        y: root.strategy-wrap ? 41px : 0px;
+        width: 195px; height: root.row-height;
+        Text {
+            x: 0px; y: root.inset; width: 52px; height: 32px;
+            text: "检查安排"; color: root.ink; vertical-alignment: center;
+            accessible-role: text; accessible-label: self.text;
+        }
+        TypeChoice {
+            x: 55px; y: root.inset; height: 32px; label: "检查安排"; width: 140px;
+            choices: ["边找边查", "找到即查", "先列文件再查"];
+            hint: "边找边查：查找文件和检查内容同时进行。找到即查：检查繁忙时暂缓查找。先列文件再查：列出选定范围后再检查。";
+            current-index <=> AdvancedDraft.scan-strategy; enabled: root.available;
+            ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+        }
+    }
+    defer-row := Rectangle {
+        x: root.defer-wrap ? 0px : strategy.x + strategy.width + 11px;
+        y: strategy.y + (root.defer-wrap ? 41px : 0px);
+        width: defer.width; height: root.row-height;
+        defer := CheckBox {
+            x: 0px; y: root.inset; width: 138px; height: 32px;
+            text: "先找文件，按需统计"; font-size: 12px;
+            checked <=> AdvancedDraft.scan-defer-counts; enabled: root.available;
+            accessible-description: "先判断文件是否符合，查看内容或导出时再补全命中次数。";
+            Tooltip { text: @markdown("先判断文件是否符合，查看内容或导出时再补全命中次数。"); }
+        }
+    }
+}
+
+component ConditionCard inherits Rectangle {
+    in property <string> caption;
+    in property <string> summary;
+    in property <color> ink;
+    in property <color> muted;
+    in property <color> line;
+    accessible-role: groupbox;
+    accessible-label: root.caption;
+    border-color: root.line;
+    border-width: 1px;
+    border-radius: 4px;
+    preferred-height: entries.preferred-height;
+    vertical-stretch: 0;
+
+    entries := VerticalLayout {
+        padding: 8px;
+        spacing: 5px;
+        HorizontalLayout {
+            height: 22px;
+            spacing: 8px;
+            Text { text: root.caption; font-weight: 650; color: root.ink; vertical-alignment: center; }
+            if root.summary != "" : Text {
+                text: root.summary; color: root.muted; vertical-alignment: center;
+                accessible-role: text; accessible-label: self.text;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        @children
+    }
+}
+
+component TypeConditionBand inherits Rectangle {
+    in property <bool> available;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> highlight;
+    private property <bool> wraps: self.width < 432px;
+    private property <int> focus-request: AdvancedDraft.type-preset-focus;
+    changed focus-request => { preset.focus(); }
+    height: self.wraps ? 69px : 32px;
+    Text { text: "类型"; x: 0px; y: 0px; width: 32px; height: 32px; color: root.ink; vertical-alignment: center; }
+    target := TypeChoice {
+        x: 38px; y: 0px; width: 132px; height: 32px;
+        choices: ["仅文件", "仅文件夹", "文件和文件夹"];
+        current-index <=> AdvancedDraft.scan-target;
+        label: "查找文件或文件夹";
+        ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+        enabled: root.available;
+        selected => { if self.current-index != 0 { AdvancedDraft.type-preset-index = 0; } }
+    }
+    preset := TypeChoice {
+        x: 176px; y: 0px; width: 110px; height: 32px;
+        choices: AdvancedDraft.type-preset-labels;
+        hints: AdvancedDraft.type-preset-hints;
+        current-index <=> AdvancedDraft.type-preset-index;
+        label: "文件类型预设";
+        ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+        enabled: root.available;
+        selected => { AdvancedDraft.choose-type-preset(self.current-index); }
+    }
+    LineEdit {
+        x: root.wraps ? 0px : 292px; y: root.wraps ? 37px : 0px; width: 140px; height: 32px;
+        text <=> AdvancedDraft.scan-extensions;
+        accessible-label: "文件类型";
+        accessible-description: "例如 txt, pdf, docx；留空不限后缀。";
+        enabled: root.available;
+        edited => { AdvancedDraft.type-preset-index = 0; }
+        Tooltip { text: @markdown("例如 txt, pdf, docx；留空不限后缀"); }
+    }
+}
+
+component DateConditionBand inherits Rectangle {
+    in property <bool> available;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> highlight;
+    private property <int> mode: AdvancedDraft.scan-date-mode;
+    private property <string> kind-name: ["修改日期", "创建日期", "访问日期"][AdvancedDraft.scan-date-kind];
+    private property <bool> wrap-detail: self.width < (self.mode == 0 ? 522px : 353px);
+    private property <int> focus-request: AdvancedDraft.custom-date-focus;
+    height: (self.mode == 0 || self.mode == 1 || self.mode == 6) && self.wrap-detail ? 68px : 32px;
+    changed focus-request => { if root.mode == 6 { custom.focus(); } }
+
+    Text { x: 0px; y: 0px; width: 32px; height: 32px; text: "日期"; color: root.ink; vertical-alignment: center; }
+    TypeChoice {
+        x: 37px; y: 0px; width: 96px; height: 32px;
+        label: "日期种类"; choices: ["修改时间", "创建时间", "访问时间"];
+        hints: ["", "", "按Windows记录的访问时间筛选"];
+        current-index <=> AdvancedDraft.scan-date-kind;
+        enabled: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+    }
+    TypeChoice {
+        x: 138px; y: 0px; width: 96px; height: 32px;
+        label: "日期范围"; choices: ["指定日期", "最近几天", "今天", "本周", "本月", "本年", "自定义时点"];
+        current-index <=> AdvancedDraft.scan-date-mode;
+        enabled: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+    }
+    if root.mode == 0 : HorizontalLayout {
+        x: root.wrap-detail ? 0px : 239px; y: root.wrap-detail ? 36px : 0px; width: 283px; height: 32px;
+        spacing: 5px;
+        DateInput {
+            width: 130px; label: root.kind-name + "起始"; text <=> AdvancedDraft.scan-date-after;
+            date-source <=> AdvancedDraft.scan-date-after-source;
+            enabled: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+        }
+        Text { width: 13px; text: "至"; color: root.ink; vertical-alignment: center; }
+        DateInput {
+            width: 130px; label: root.kind-name + "截止"; text <=> AdvancedDraft.scan-date-before;
+            date-source <=> AdvancedDraft.scan-date-before-source;
+            enabled: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+        }
+    }
+    if root.mode == 1 : HorizontalLayout {
+        x: root.wrap-detail ? 0px : 239px; y: root.wrap-detail ? 36px : 0px; width: 73px; height: 32px;
+        spacing: 5px;
+        LineEdit {
+            width: 55px; accessible-label: "最近天数";
+            accessible-description: "包含今天，在开始扫描时固定范围";
+            text <=> AdvancedDraft.scan-recent-days; enabled: root.available;
+            Tooltip { text: @markdown("包含今天，在开始扫描时固定范围"); }
+        }
+        Text { width: 13px; text: "天"; color: root.ink; vertical-alignment: center; }
+    }
+    custom := Button {
+        x: root.wrap-detail ? 0px : 239px; y: root.wrap-detail ? 36px : 0px; width: 104px; height: 32px;
+        text: "设置时点…"; visible: root.mode == 6; enabled: self.visible && root.available;
+        clicked => { AdvancedDraft.edit-custom-dates(); }
+    }
+}
+
+component ExclusionBand inherits HorizontalLayout {
+    in property <bool> available;
+    in property <color> ink;
+    in property <color> line;
+    height: excluded.field-height;
+    spacing: 5px;
+    private property <int> focus-request: AdvancedDraft.excluded-picker-focus;
+    changed focus-request => { pick.focus(); }
+
+    Text {
+        text: "排除位置"; width: 55px; color: root.ink; vertical-alignment: center;
+        accessible-role: text; accessible-label: self.text;
+    }
+    excluded := ScanTextField {
+        min-width: 64px; horizontal-stretch: 1; max-field-height: 80px;
+        text <=> AdvancedDraft.scan-excluded-locations;
+        field-label: "排除位置"; field-description: "每行一个文件或文件夹";
+        ink: root.ink; line: root.line; accent: root.ink;
+        read-only: !root.available;
+        Tooltip { text: @markdown("每行一个文件或文件夹"); }
+    }
+    Rectangle {
+        width: 128px;
+        pick := Button {
+            y: (parent.height - self.height) / 2; height: 32px;
+            text: "选择排除位置…"; enabled: root.available;
+            clicked => { AdvancedDraft.pick-excluded-locations(); }
+        }
+    }
+}
+
+component ReaderFormatChoice inherits HorizontalLayout {
+    in property <string> caption;
+    in property <string> label: self.caption;
+    in property <[string]> choices;
+    in property <string> hint;
+    in property <[string]> hints;
+    in property <int> disabled-choice: -1;
+    in property <length> choice-width: 155px;
+    in property <bool> available;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> highlight;
+    in-out property <int> current-index;
+    width: root.choice-width + 55px; height: 32px; spacing: 3px;
+
+    Text {
+        text: root.caption; width: 52px; color: root.ink; vertical-alignment: center;
+        accessible-role: text; accessible-label: self.text;
+    }
+    TypeChoice {
+        width: root.choice-width; label: root.label; choices: root.choices;
+        hint: root.hint; hints: root.hints; current-index <=> root.current-index;
+        disabled-choice: root.disabled-choice; compact-caption: true;
+        enabled: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+    }
+}
+
+export component AdvancedConditionCards inherits VerticalLayout {
+    in property <color> ink;
+    in property <color> muted;
+    in property <color> line;
+    in property <color> panel;
+    in property <color> highlight;
+    in property <color> warning;
+    in property <bool> available;
+    in property <bool> show-body-scope;
+    in property <bool> near-mode;
+    in property <bool> live-location;
+    in property <bool> result-location;
+    spacing: 6px;
+
+    ConditionCard {
+        caption: "范围与类型";
+        summary: AdvancedDraft.join-labels(AdvancedDraft.type-label,
+            AdvancedDraft.scope-labels(root.result-location, root.show-body-scope &&
+                (AdvancedDraft.body-scope-limit-lines || AdvancedDraft.body-scope-per-line ||
+                 (!root.near-mode && (AdvancedDraft.body-scope-file-name || AdvancedDraft.body-scope-folder)))));
+        ink: root.ink;
+        muted: root.muted;
+        line: root.line;
+        if root.show-body-scope : BodyScopePanel {
+            file-name <=> AdvancedDraft.body-scope-file-name;
+            folder <=> AdvancedDraft.body-scope-folder;
+            per-line <=> AdvancedDraft.body-scope-per-line;
+            limit-lines <=> AdvancedDraft.body-scope-limit-lines;
+            first <=> AdvancedDraft.body-scope-first;
+            last <=> AdvancedDraft.body-scope-last;
+            near-mode: root.near-mode;
+            wrap-lines: root.width < 620px;
+            available: root.available;
+            ink: root.ink;
+        }
+        TypeConditionBand {
+            available: root.available;
+            ink: root.ink;
+            panel: root.panel;
+            line: root.line;
+            highlight: root.highlight;
+        }
+        Rectangle {
+            private property <bool> compact: self.width < 524px;
+            height: self.compact ? 66px : 32px;
+            HorizontalLayout {
+                x: 0px; y: 0px;
+                width: parent.compact ? parent.width : 244px; height: 32px;
+                spacing: 6px;
+                CheckBox { width: 112px; text: "包含子文件夹"; checked <=> AdvancedDraft.include-subfolders; enabled: root.available && !root.live-location && !root.result-location; }
+                CheckBox {
+                    width: 126px; text: "检查压缩包内文件"; checked <=> AdvancedDraft.scan-archives; enabled: root.available && !root.result-location;
+                    Tooltip { Text { text: "检查常见压缩包中的文件；加密、损坏或超出读取限制的内容会在结果中说明。"; max-width: 380px; wrap: word-wrap; } }
+                    toggled => { AdvancedDraft.scan-expand-tar = self.checked; }
+                }
+            }
+            HorizontalLayout {
+                x: parent.compact ? 0px : 250px; y: parent.compact ? 34px : 0px;
+                width: parent.width - self.x; height: 32px;
+                spacing: 6px;
+                CheckBox {
+                    width: 112px; text: "检查邮件附件"; checked <=> AdvancedDraft.scan-mail; enabled: root.available && !root.result-location;
+                    Tooltip { Text { text: "检查常见邮件文件和部分 PST 文件中的附件；加密、损坏、超出限制或不支持的内容会在结果中说明。"; max-width: 380px; wrap: word-wrap; } }
+                }
+                CheckBox { width: 132px; text: "文件名区分大小写"; checked <=> AdvancedDraft.scan-name-case; enabled: root.available; }
+            }
+        }
+    }
+    ConditionCard {
+        caption: "文件属性";
+        summary: AdvancedDraft.attributes-summary;
+        ink: root.ink;
+        muted: root.muted;
+        line: root.line;
+        HorizontalLayout {
+            height: 32px; spacing: 5px;
+            Text { width: 73px; text: "大小（MB）"; color: root.ink; vertical-alignment: center; }
+            LineEdit { width: 65px; text <=> AdvancedDraft.scan-minimum; accessible-label: "最小大小"; enabled: root.available; }
+            Text { width: 13px; text: "至"; color: root.ink; vertical-alignment: center; }
+            LineEdit { width: 65px; text <=> AdvancedDraft.scan-maximum; accessible-label: "最大大小"; enabled: root.available; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        DateConditionBand {
+            available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+        }
+        attributes := Rectangle {
+            height: not-indexed.y + 32px;
+            read-only := AttributeChoice {
+                band-width: attributes.width; caption: "只读"; label: "只读属性"; selected <=> AdvancedDraft.scan-readonly;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            hidden := AttributeChoice {
+                band-width: attributes.width; after-x: read-only.x + read-only.width + 5px; after-y: read-only.y;
+                caption: "隐藏"; label: "隐藏属性"; selected <=> AdvancedDraft.scan-hidden;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            system := AttributeChoice {
+                band-width: attributes.width; after-x: hidden.x + hidden.width + 5px; after-y: hidden.y;
+                caption: "系统"; label: "系统属性"; selected <=> AdvancedDraft.scan-system;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            archive := AttributeChoice {
+                band-width: attributes.width; after-x: system.x + system.width + 5px; after-y: system.y;
+                caption: "归档"; label: "归档属性"; selected <=> AdvancedDraft.scan-archive-attribute;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            compressed := AttributeChoice {
+                band-width: attributes.width; after-x: archive.x + archive.width + 5px; after-y: archive.y;
+                caption: "磁盘压缩"; label-width: 55px; label: "文件系统压缩属性";
+                hint: "文件系统压缩属性，不指 ZIP 等压缩包格式。"; selected <=> AdvancedDraft.scan-compressed;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            encrypted := AttributeChoice {
+                band-width: attributes.width; after-x: compressed.x + compressed.width + 5px; after-y: compressed.y;
+                caption: "磁盘加密"; label-width: 55px; label: "文件系统加密属性";
+                hint: "文件系统加密属性，不指文档或压缩包密码。此条件不会解密文件。"; selected <=> AdvancedDraft.scan-encrypted;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            sparse := AttributeChoice {
+                band-width: attributes.width; after-x: encrypted.x + encrypted.width + 5px; after-y: encrypted.y;
+                caption: "稀疏"; label: "稀疏文件属性";
+                hint: "文件系统稀疏属性。ZIP 成员和邮件附件无法确认此属性时会标为待确认。"; selected <=> AdvancedDraft.scan-sparse;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+            not-indexed := AttributeChoice {
+                band-width: attributes.width; after-x: sparse.x + sparse.width + 5px; after-y: sparse.y;
+                caption: "不索引内容"; label-width: 68px; label: "不允许内容索引属性";
+                hint: "按文件自身的不允许内容索引标记筛选，与本软件的索引设置无关。"; selected <=> AdvancedDraft.scan-not-indexed;
+                available: root.available; ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            }
+        }
+    }
+    ConditionCard {
+        caption: "排除与执行";
+        summary: AdvancedDraft.join-labels(AdvancedDraft.paths-summary, AdvancedDraft.schedule-summary);
+        ink: root.ink;
+        muted: root.muted;
+        line: root.line;
+        HorizontalLayout {
+            min-height: 32px; spacing: 5px;
+            Rectangle {
+                width: 118px;
+                private property <int> focus-request: AdvancedDraft.folder-editor-focus;
+                changed focus-request => { open-folder.focus(); }
+                open-folder := Button {
+                    y: (parent.height - self.height) / 2; height: 32px;
+                    text: "所在目录条件…"; accessible-label: "编辑所在目录条件"; enabled: root.available;
+                    clicked => { AdvancedDraft.edit-folder-condition(); }
+                }
+            }
+            Text {
+                text: AdvancedDraft.folder-summary; color: root.muted;
+                horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
+                accessible-role: text; accessible-label: self.text;
+                Tooltip { text: @markdown("普通文字匹配所在目录，不含优先；不匹配文件名。"); }
+            }
+        }
+        ExclusionBand {
+            available: root.available && !root.live-location;
+            ink: root.ink; line: root.line;
+        }
+        ScanExecutionBand {
+            available: root.available;
+            ink: root.ink; panel: root.panel; muted: root.muted; line: root.line; highlight: root.highlight;
+        }
+        InputIndexPanel {
+            active: root.available;
+            ink: root.ink; panel: root.panel; muted: root.muted; line: root.line; highlight: root.highlight;
+        }
+    }
+    ConditionCard {
+        caption: "读取方式";
+        summary: AdvancedDraft.reader-active ? "读取方式" : "";
+        ink: root.ink; muted: root.muted; line: root.line;
+        CheckBox {
+            text: "尝试读取其他文件的文字"; checked <=> AdvancedDraft.scan-unknown-text; enabled: root.available;
+            accessible-description: "将未识别格式尝试按文字读取；无法读取时会保留提示。";
+            Tooltip { text: @markdown("将未识别格式尝试按文字读取；无法读取时会保留提示。"); }
+        }
+        if AdvancedDraft.unavailable-readers : VerticalLayout {
+            spacing: 5px;
+            Text {
+                text: "已保存的读取方式暂不可用"; color: root.warning; wrap: word-wrap;
+                accessible-role: text; accessible-label: self.text;
+            }
+            HorizontalLayout {
+                height: 32px;
+                Button {
+                    text: "清除此项"; width: 86px; enabled: root.available;
+                    accessible-description: "只清除当前条件中的不可用选项，不更改已有扫描记录。";
+                    Tooltip { text: @markdown("只清除当前条件中的不可用选项，不更改已有扫描记录。"); }
+                    clicked => {
+                        AdvancedDraft.scan-filter-readers = "";
+                        AdvancedDraft.scan-converter-readers = "";
+                        disabled-readers.focus();
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            height: 32px; spacing: 3px;
+            Text {
+                text: "停用文档转换"; width: 78px; color: root.ink; vertical-alignment: center;
+                accessible-role: text; accessible-label: self.text;
+            }
+            disabled-readers := LineEdit {
+                min-width: 64px; text <=> AdvancedDraft.scan-disabled-readers; enabled: root.available;
+                accessible-label: "停用文档转换的后缀";
+                accessible-description: "可填 .pdf;.rtf 等后缀，留空使用全部内置转换器。指定类型优先直接按所选文字编码读取源文件，不执行文档转换或原始部件解压；二进制仍可能无法读取。不是深度搜索，不启动外部程序。";
+                Tooltip { text: @markdown("可填 .pdf;.rtf 等后缀，留空使用全部内置转换器。指定类型优先直接按所选文字编码读取源文件，不执行文档转换或原始部件解压；二进制仍可能无法读取。不是深度搜索，不启动外部程序。"); }
+                edited(value) => {
+                    let bounded = AdvancedDraft.limit-disabled-readers(value);
+                    if bounded != value { self.text = bounded; }
+                }
+            }
+        }
+        formats := Rectangle {
+            property <bool> two: self.width >= 428px;
+            property <bool> three: self.width >= 641px;
+            height: self.three ? 32px : self.two ? 69px : 106px;
+            document-mode := ReaderFormatChoice {
+                x: 0px; y: 0px; choice-width: 160px;
+                caption: "压缩文档"; label: "压缩文档读取方式";
+                choices: ["提取正文", "原始部件文字", "正文后查原始部件"];
+                hint: "原始部件文字包含 XML 标记，部分二进制内容不读；不使用正文索引，解析缓存与正文隔离。其他文件保持原读取方式。";
+                hints: [document-mode.hint, document-mode.hint, "仅支持普通本机文件的已支持压缩文档格式；整表达式先查正文，不满足或待确认才查同源原始部件，不合并规则或计数。当前尚未开放执行，可保留载入条件。"];
+                disabled-choice: 2; current-index <=> AdvancedDraft.scan-document-mode;
+                available: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+            }
+            encoding := ReaderFormatChoice {
+                x: formats.two ? 218px : 0px; y: formats.two ? 0px : 37px;
+                caption: "文字编码";
+                choices: ["自动识别", "UTF-8", "UTF-16（小端）", "UTF-16（大端）", "UTF-32（小端）", "UTF-32（大端）", "中文（GB18030）", "西欧（Windows-1252）", "旧文本（7 位）"];
+                hint: "文本、源码和日志默认自动识别。已知旧文件的编码时可手动选择。";
+                hints: [encoding.hint, encoding.hint, encoding.hint, encoding.hint, encoding.hint, encoding.hint, encoding.hint, encoding.hint, "只用于已知把最高位用于排版的旧文本。"];
+                current-index <=> AdvancedDraft.scan-encoding;
+                available: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+            }
+            ReaderFormatChoice {
+                x: formats.three ? 431px : 0px;
+                y: formats.three ? 0px : formats.two ? 37px : 74px;
+                caption: "文字换行"; choices: ["兼容所有换行", "仅 Windows", "Windows 和 LF", "Windows 和 CR"];
+                hint: "用于文本、源码和日志。影响逐行查找和结果行号，预览保留原文。";
+                current-index <=> AdvancedDraft.scan-line-endings;
+                available: root.available; ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight;
+            }
+        }
+    }
+}
+
+export component AdvancedConditionsWindow inherits Window {
+    title: "更多条件";
+    preferred-width: 664px;
+    preferred-height: 521px;
+    min-width: 344px;
+    min-height: 241px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> show-body-scope;
+    in property <bool> near-mode;
+    in property <bool> live-location;
+    in property <bool> result-location;
+    in property <bool> recovery-required;
+    callback done();
+    callback recover();
+    public function reset-scroll() { editor.content-y = 0px; }
+
+    private property <color> ink: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #61748a;
+    private property <color> line: root.dark ? #3b4656 : #dce3ed;
+    background: root.dark ? #212b39 : #ffffff;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        Text { height: 21px; text: "更多条件"; color: root.ink; font-size: 16px; font-weight: 650; vertical-alignment: center; }
+        Text { text: "修改的是当前查找条件，关闭后保留；不会自动开始查找。"; color: root.muted; wrap: word-wrap; }
+        editor := ScrollView {
+            min-height: 0px;
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: cards.preferred-height;
+            accessible-role: groupbox;
+            accessible-label: "集中条件编辑";
+            cards := AdvancedConditionCards {
+                width: editor.visible-width;
+                height: self.preferred-height;
+                ink: root.ink; muted: root.muted; line: root.line;
+                panel: root.background; highlight: root.dark ? #304663 : #e6f0fc;
+                warning: root.dark ? #ffd195 : #8a4b15;
+                available: true;
+                show-body-scope: root.show-body-scope;
+                near-mode: root.near-mode;
+                live-location: root.live-location;
+                result-location: root.result-location;
+            }
+        }
+        HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            if root.recovery-required : Button { text: "重新确认查找条件"; height: 32px; clicked => { root.recover(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "完成"; width: 80px; height: 32px; clicked => { root.done(); } }
+        }
+    }
+}

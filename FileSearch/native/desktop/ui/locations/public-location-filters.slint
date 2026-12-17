@@ -1,0 +1,264 @@
+import { Button, CheckBox, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { IndexPanelAction } from "../index/input-index.slint";
+
+export struct PublicSegmentRow { text: string, mode: int, match-case: bool }
+export struct PublicGroupRow { name: string, enabled: bool, folder: string, segment: string }
+
+component PublicDetail inherits Rectangle {
+    in property <string> caption;
+    in property <color> ink;
+    in property <color> line;
+    in property <color> panel;
+    border-width: 1px; border-color: root.line; background: root.panel; border-radius: 3px;
+    VerticalLayout {
+        padding: 9px; spacing: 5px;
+        Text {
+            text: root.caption; height: 18px; font-weight: 650; color: root.ink;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+export component PublicLocationFiltersWindow inherits Window {
+    title: "公共位置过滤组";
+    preferred-width: 804px; preferred-height: 651px;
+    min-width: 464px; min-height: 411px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in property <bool> dark;
+    private property <color> ink: root.dark ? #e5edf6 : #18212f;
+    private property <color> muted: root.dark ? #a9b7ca : #465773;
+    private property <color> panel: root.dark ? #212631 : #ffffff;
+    private property <color> line: root.dark ? #465269 : #d5dee9;
+    private property <color> band: root.dark ? #304052 : #eaf0f7;
+    private property <color> selection: root.dark ? #304561 : #e2edfc;
+    background: root.dark ? #181b21 : #f4f6f8;
+
+    in property <[PublicGroupRow]> rows;
+    in property <int> selected: -1;
+    in property <bool> available;
+    in property <bool> working;
+    in property <bool> recovery-enabled;
+    in property <string> status;
+    in-out property <string> included;
+    in-out property <string> excluded;
+    in-out property <string> sources;
+    in-out property <string> mixed;
+    in-out property <string> folder-include;
+    in-out property <string> folder-exclude;
+    in-out property <bool> folder-case;
+    in-out property <int> folder-mode;
+    in-out property <string> anchor;
+    in-out property <[PublicSegmentRow]> segments;
+    in-out property <bool> segment-enabled;
+    private property <bool> instructions-open;
+    private property <bool> editable: root.available && !root.working;
+    private property <bool> has-selection: root.editable && root.selected >= 0;
+
+    callback select-row(int);
+    callback change-name(int, string);
+    callback change-enabled(int, bool);
+    callback add-row();
+    callback remove-row();
+    callback reload();
+    callback recover();
+    callback save();
+    callback dismiss();
+    callback edit-folder();
+    callback edit-segment();
+    callback remove-segment();
+    callback catalog-loaded(string, string);
+    callback catalog-failed(string, bool);
+    callback nested-conditions-changed();
+    callback confirm-recovery(string);
+
+    public function reset-window() {
+        root.instructions-open = false;
+        detail-scroll.content-y = 0px;
+        table-keys.focus();
+    }
+    public function reveal-row(index: int) {
+        if index >= 0 { groups.ensure-row-visible(index, ScrollBehavior.instant); }
+    }
+    public function focus-folder() { folder-button.focus(); }
+    public function focus-segment() { segment-button.focus(); }
+
+    FocusScope {
+        x: 0; y: 0; width: root.width; height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            if event.text == Key.Return && root.editable { root.save(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; spacing: 4px;
+            Text { text: "公共位置过滤组"; height: 20px; font-size: 15px; font-weight: 650; color: root.ink; }
+            Text { text: "每组单独命名和启停，保存后只用于新的查找请求。"; height: 20px; color: root.muted; }
+            VerticalLayout {
+                spacing: 6px; vertical-stretch: 1;
+                VerticalLayout {
+                    height: max(132px, (root.height - 145px) / 2.7); padding-top: 5px; spacing: 3px;
+                    HorizontalLayout {
+                        height: 32px; alignment: end; spacing: 6px;
+                        Button { text: "新增组"; width: 76px; enabled: root.editable && root.rows.length < 32; clicked => { root.add-row(); } }
+                        Button { text: "移除组"; width: 76px; enabled: root.has-selection; clicked => { root.remove-row(); } }
+                        Button { text: "重新读取"; width: 80px; enabled: !root.working; clicked => { root.reload(); } }
+                        Button { text: "保留副本并恢复空组…"; width: 156px; enabled: !root.working && root.recovery-enabled; clicked => { root.recover(); } }
+                    }
+                    Rectangle {
+                        min-height: 90px; border-width: 1px; border-radius: 3px; border-color: root.line;
+                        background: root.panel; accessible-role: table; accessible-label: "公共位置过滤组";
+                        VerticalLayout {
+                            padding: 1px;
+                            Rectangle {
+                                height: 27px; background: root.band;
+                                HorizontalLayout {
+                                    padding-left: 9px; padding-right: 2px;
+                                    Text { text: "启用"; width: 60px; color: root.ink; vertical-alignment: center; font-weight: 650; }
+                                    Text { text: "名称"; horizontal-stretch: 1; color: root.ink; vertical-alignment: center; font-weight: 650; }
+                                    Text { text: "目录条件"; width: 110px; color: root.ink; vertical-alignment: center; font-weight: 650; }
+                                    Text { text: "分段定义"; width: 100px; color: root.ink; vertical-alignment: center; font-weight: 650; }
+                                }
+                            }
+                            table-keys := FocusScope {
+                                vertical-stretch: 1; enabled: root.editable;
+                                key-pressed(event) => {
+                                    if root.rows.length == 0 { return reject; }
+                                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                                        root.select-row(clamp(root.selected + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1));
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                                groups := ListView {
+                                    width: parent.width; height: parent.height;
+                                    horizontal-scrollbar-policy: always-off;
+                                    for entry[index] in root.rows : Rectangle {
+                                        height: 20px; background: root.selected == index ? root.selection : root.panel;
+                                        accessible-role: list-item; accessible-label: entry.name;
+                                        accessible-item-selectable: root.editable;
+                                        accessible-item-selected: root.selected == index;
+                                        accessible-action-default => { if root.editable { root.select-row(index); } }
+                                        TouchArea {
+                                            enabled: root.editable;
+                                            clicked => { table-keys.focus(); root.select-row(index); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 9px; padding-right: 2px;
+                                            HorizontalLayout {
+                                                width: 60px; alignment: center;
+                                                CheckBox {
+                                                    checked: entry.enabled; enabled: root.editable;
+                                                    accessible-label: "启用 " + entry.name;
+                                                    toggled => { root.select-row(index); root.change-enabled(index, self.checked); }
+                                                }
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1; clip: true;
+                                                border-width: name-input.has-focus ? 1px : 0px;
+                                                border-color: root.dark ? #7aace5 : #0065ad;
+                                                forward-focus: name-input;
+                                                accessible-role: text-input; accessible-label: "名称";
+                                                accessible-enabled: root.editable;
+                                                accessible-value <=> name-input.text;
+                                                accessible-action-set-value(value) => {
+                                                    if root.editable {
+                                                        name-input.text = value;
+                                                        root.select-row(index);
+                                                        root.change-name(index, value);
+                                                    }
+                                                }
+                                                accessible-action-set-selection-offsets(anchor, focus) => {
+                                                    name-input.set-selection-offsets(anchor, focus);
+                                                }
+                                                name-input := TextInput {
+                                                    x: 4px; width: max(0px, parent.width - 8px); height: parent.height;
+                                                    text: entry.name; color: root.ink; enabled: root.editable;
+                                                    single-line: true; vertical-alignment: center; accessible-role: none;
+                                                    selection-background-color: root.dark ? #35678e : #91c3e4;
+                                                    edited => { root.select-row(index); root.change-name(index, self.text); }
+                                                }
+                                            }
+                                            Text { text: entry.folder; width: 110px; color: root.ink; vertical-alignment: center; overflow: elide; }
+                                            Text { text: entry.segment; width: 100px; color: root.ink; vertical-alignment: center; overflow: elide; }
+                                        }
+                                        Rectangle { y: parent.height - 1px; height: 1px; background: root.line; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                detail-scroll := ScrollView {
+                    vertical-stretch: 1; min-height: 55px; horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width; content-height: detail.preferred-height;
+                    accessible-role: groupbox; accessible-label: "当前公共位置过滤组详情";
+                    detail := VerticalLayout {
+                        width: detail-scroll.visible-width; padding-right: 5px; spacing: 6px;
+                        IndexPanelAction {
+                            height: 39px; caption: "位置与清单使用说明"; left-aligned: true;
+                            ink: root.ink; panel: root.panel; line: root.line; highlight: root.selection;
+                            accessible-expandable: true; accessible-expanded: root.instructions-open;
+                            accessible-action-expand => { root.instructions-open = !root.instructions-open; }
+                            clicked => { root.instructions-open = !root.instructions-open; }
+                            Path {
+                                x: parent.width - 23px; y: (parent.height - 6px) / 2; width: 10px; height: 6px;
+                                commands: root.instructions-open ? "M 0 5 L 5 0 L 10 5" : "M 0 0 L 5 5 L 10 0";
+                                stroke: root.ink; stroke-width: 1px;
+                            }
+                        }
+                        if root.instructions-open : VerticalLayout {
+                            padding: 8px; spacing: 5px;
+                            Text {
+                                text: "每行一个本机完整位置，按原文处理，不写通配表达式。附加位置扩大普通查找范围；结果内再搜不加入新文件。目录条件可用于所有位置，各启用组与本次目录条件都需满足；旧任务和已保存条件不被改写。";
+                                color: root.muted; wrap: word-wrap;
+                            }
+                            Text {
+                                text: "动态清单跟随所在组启停，每行一个本机清单文件完整路径；开始时重读，保存组不读。清单支持位置、!排除、=引用；+/−采用当前表单选择的清单目录模式，默认普通文字，合计最多一个不同的+表达式。";
+                                color: root.muted; wrap: word-wrap;
+                            }
+                        }
+                        PublicDetail {
+                            caption: "当前组的其他条件"; ink: root.ink; panel: root.panel; line: root.line;
+                            HorizontalLayout {
+                                height: 32px; alignment: end; spacing: 6px;
+                                folder-button := Button { text: "所在目录条件…"; width: 116px; enabled: root.has-selection; clicked => { root.edit-folder(); } }
+                                segment-button := Button { text: "分段定义…"; width: 91px; enabled: root.has-selection; clicked => { root.edit-segment(); } }
+                                Button { text: "移除分段"; width: 80px; enabled: root.has-selection && root.segments.length > 0; clicked => { root.remove-segment(); } }
+                            }
+                        }
+                        PublicDetail {
+                            caption: "附加查找位置"; ink: root.ink; panel: root.panel; line: root.line;
+                            TextEdit { height: 76px; wrap: no-wrap; text <=> root.included; accessible-label: "附加查找位置，每行一个"; enabled: root.has-selection; }
+                        }
+                        PublicDetail {
+                            caption: "排除位置"; ink: root.ink; panel: root.panel; line: root.line;
+                            TextEdit { height: 76px; wrap: no-wrap; text <=> root.excluded; accessible-label: "不查位置，每行一个"; enabled: root.has-selection; }
+                        }
+                        PublicDetail {
+                            caption: "每次查找引用的清单文件"; ink: root.ink; panel: root.panel; line: root.line;
+                            TextEdit { height: 76px; wrap: no-wrap; text <=> root.sources; accessible-label: "每次扫描引用的清单文件，每行一个"; enabled: root.has-selection; }
+                        }
+                        PublicDetail {
+                            caption: "动态混合定义"; ink: root.ink; panel: root.panel; line: root.line;
+                            TextEdit { height: 76px; wrap: no-wrap; text <=> root.mixed; accessible-label: "每次扫描重算的混合位置定义，每行一个"; enabled: root.has-selection; }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: root.line; }
+            ScrollView {
+                height: clamp(status-text.preferred-height, 24px, 56px);
+                horizontal-scrollbar-policy: always-off; content-width: self.visible-width; content-height: status-text.preferred-height;
+                status-text := Text { width: parent.visible-width; text: root.status; color: root.muted; wrap: word-wrap; }
+            }
+            HorizontalLayout {
+                padding-bottom: 3px; spacing: 6px; alignment: end;
+                Button { text: "关闭"; width: 76px; height: 32px; clicked => { root.dismiss(); } }
+                Button { text: "保存"; width: 76px; height: 32px; primary: true; enabled: root.editable; clicked => { root.save(); } }
+            }
+        }
+    }
+}

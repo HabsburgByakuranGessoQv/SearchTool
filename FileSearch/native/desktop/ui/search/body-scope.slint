@@ -1,0 +1,110 @@
+import { CheckBox, LineEdit } from "std-widgets.slint";
+
+export component BodyLineRange inherits HorizontalLayout {
+    in-out property <string> first;
+    in-out property <string> last;
+    in property <bool> available;
+    in property <color> ink;
+    height: 32px;
+    horizontal-stretch: 0;
+    spacing: 5px;
+
+    Text { text: "从第"; color: root.ink; vertical-alignment: center; horizontal-stretch: 0; }
+    LineEdit {
+        width: 68px;
+        text <=> root.first;
+        enabled: root.available;
+        accessible-label: "正文起始行";
+    }
+    Text { text: "行至"; color: root.ink; vertical-alignment: center; horizontal-stretch: 0; }
+    LineEdit {
+        width: 68px;
+        text <=> root.last;
+        enabled: root.available;
+        accessible-label: "正文截止行，可留空";
+        accessible-description: "留空表示一直查到正文末尾。";
+    }
+    Text { text: "行（可留空）"; color: root.ink; vertical-alignment: center; horizontal-stretch: 0; }
+}
+
+component BodyPathOptions inherits HorizontalLayout {
+    in-out property <bool> file-name;
+    in-out property <bool> folder;
+    in property <bool> available;
+    height: 32px;
+    spacing: 6px;
+
+    CheckBox {
+        width: 130px;
+        text: "同时查文件名";
+        accessible-description: "使用同一组词语和条件，同时检查文件名。";
+        checked <=> root.file-name;
+        enabled: root.available;
+    }
+    CheckBox {
+        width: 144px;
+        text: "同时查所在文件夹";
+        accessible-description: "使用同一组词语和条件，同时检查所在文件夹的完整路径。";
+        checked <=> root.folder;
+        enabled: root.available;
+    }
+}
+
+export component BodyScopePanel inherits VerticalLayout {
+    in-out property <bool> file-name;
+    in-out property <bool> folder;
+    in-out property <bool> per-line;
+    in-out property <bool> limit-lines;
+    in-out property <string> first;
+    in-out property <string> last;
+    in property <bool> near-mode;
+    in property <bool> available;
+    in property <color> ink;
+    private property <bool> text-only: root.near-mode || root.per-line || root.limit-lines;
+    in property <bool> wrap-lines;
+    spacing: 3px;
+
+    if !root.text-only && root.wrap-lines : HorizontalLayout {
+        BodyPathOptions { file-name <=> root.file-name; folder <=> root.folder; available: root.available; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    HorizontalLayout {
+        height: 32px;
+        spacing: 6px;
+        if !root.text-only && !root.wrap-lines : BodyPathOptions {
+            file-name <=> root.file-name;
+            folder <=> root.folder;
+            available: root.available;
+        }
+        CheckBox {
+            width: 130px;
+            text: "逐行判断";
+            accessible-description: "每行分别应用整组条件，只计入满足条件的行内命中。";
+            checked <=> root.per-line;
+            enabled: root.available;
+        }
+        CheckBox {
+            width: 118px;
+            text: "限定正文行";
+            accessible-description: "按读取的正文从第 1 行开始计数，包含空行。正文行与原始页码可能不同。";
+            checked <=> root.limit-lines;
+            enabled: root.available;
+        }
+        if root.limit-lines && !root.wrap-lines : BodyLineRange {
+            first <=> root.first;
+            last <=> root.last;
+            available: root.available;
+            ink: root.ink;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.limit-lines && root.wrap-lines : HorizontalLayout {
+        BodyLineRange {
+            first <=> root.first;
+            last <=> root.last;
+            available: root.available;
+            ink: root.ink;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}

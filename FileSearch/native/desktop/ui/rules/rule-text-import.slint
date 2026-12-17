@@ -1,0 +1,458 @@
+import { Button,CheckBox,ComboBox,LineEdit,ListView,ScrollView,TextEdit,Palette } from "std-widgets.slint";
+import { ImportContent,ImportLine } from "import-content.slint";
+import { ImportOptions } from "import-options.slint";
+
+export struct ImportMeaning { file:int, line:int, label:string }
+export struct ImportPreviewNode { index:int, depth:int, caption:string, branch:bool, expanded:bool }
+
+component ResultOutline inherits Rectangle {
+    in property <[ImportPreviewNode]> rows;
+    callback toggle(int);
+    in-out property <int> current;
+    public function activate() { focus-area.focus(); }
+    border-color:Palette.foreground.transparentize(0.82); border-width:1px;
+    border-radius:4px; background:Palette.background;
+    clip:true;
+    focus-area := FocusScope {
+        x:1px;y:1px;width:parent.width - 2px;height:parent.height - 2px;
+        key-pressed(e)=>{
+            if root.rows.length==0 {return reject;}
+            if e.text==Key.UpArrow || e.text==Key.DownArrow || e.text==Key.Home || e.text==Key.End {
+                root.current=clamp(e.text==Key.Home ? 0 : e.text==Key.End ? root.rows.length - 1 :
+                    root.current + (e.text==Key.UpArrow ? -1 : 1),0,root.rows.length - 1);
+                nodes.ensure-row-visible(root.current,ScrollBehavior.instant);
+                return accept;
+            }
+            let row=root.rows[root.current];
+            if row.branch && (e.text==Key.Return || e.text==Key.Space ||
+                (e.text==Key.LeftArrow && row.expanded) || (e.text==Key.RightArrow && !row.expanded)){
+                root.toggle(row.index);return accept;
+            }
+            return reject;
+        }
+        nodes := ListView {
+            width:parent.width;height:parent.height;
+            accessible-label:"将保存的条件";horizontal-scrollbar-policy:always-off;
+            for row[i] in root.rows : Rectangle {
+                height:max(32px, label.preferred-height + 10px);
+                background:root.current==i ? Palette.selection-background.transparentize(0.84) :
+                    hit.has-hover ? Palette.foreground.transparentize(0.94) : transparent;
+                accessible-role:list-item;accessible-label:row.caption;
+                accessible-item-selected:root.current==i;accessible-item-selectable:true;
+                accessible-action-default=>{root.current=i;focus-area.focus();if row.branch {root.toggle(row.index);}}
+                Rectangle {
+                    x:0px;width:3px;height:parent.height;
+                    background:root.current==i && focus-area.has-focus ? Palette.selection-background : transparent;
+                }
+                if row.branch : Path {
+                    x: min(row.depth,10)*16px + (row.expanded ? 12px : 14px);
+                    y: (parent.height - self.height)/2;
+                    width: row.expanded ? 8px : 4px; height: row.expanded ? 4px : 8px;
+                    commands: row.expanded ? "M 0 0 L 4 4 L 8 0" : "M 0 0 L 4 4 L 0 8";
+                    stroke:Palette.foreground;stroke-width:1.3px;
+                }
+                if !row.branch : Rectangle {
+                    x:14px + min(row.depth,10)*16px;y:(parent.height - 4px)/2;
+                    width:4px;height:4px;border-radius:2px;background:Palette.foreground.transparentize(0.3);
+                }
+                label := Text {
+                    x:28px + min(row.depth,10)*16px;width:max(0px,parent.width - self.x - 8px);
+                    text:row.caption;font-weight:row.depth<2 ? 600 : 400;
+                    height:parent.height;vertical-alignment:center;overflow:elide;
+                }
+                hit := TouchArea {
+                    clicked=>{root.current=i;focus-area.focus();if row.branch {root.toggle(row.index);}}
+                }
+            }
+        }
+    }
+}
+
+export struct ImportDetail {
+    file:int, line:int, code:string, start:int, end:int, precise:bool, hint:string, caption:string, before:string,
+    phrase:string, literal:string, close:string, phrase-info:string, literal-info:string, close-info:string
+}
+export struct ImportChoice { file:int, line:int, kind:int, checked:bool, title:string, before:string, after:string }
+export struct ImportRow {
+    passed:bool, total:int, selected:int, renamed:bool, options-changed:bool, loaded-encoding:int,
+    id:int, filename:string, snapshot:string, format:string, label:string, path:string, text:string, original:string, digest:string, copy:bool,
+    kind:int, encoding:int, wildcards:bool, regex:bool, all:bool, quotes:bool, count-rows:bool,
+    gap:string, profile:int, line-length:int, status:string,
+    old-gap:string,old-profile:int,old-length:int,old-quotes:int
+}
+export component RuleTextImportWindow inherits Window {
+    title:"导入词表"; preferred-width:744px; preferred-height:581px; min-width:444px; min-height:341px;
+    default-font-size:14px;
+    in-out property <[ImportRow]> rows;
+    in property <[ImportDetail]> lines;
+    in property <[ImportLine]> view;
+    in property <[ImportLine]> issues;
+    in property <[string]> sources;
+    in-out property <[ImportChoice]> choices;
+    in-out property <int> active;
+    in-out property <bool> full;
+    in-out property <int> selected:1;
+    in-out property <int> checked-version:-1;
+    in property <[string]> targets;
+    in-out property <int> target;
+    in-out property <int> relation:-1;
+    in-out property <int> version;
+    in-out property <int> serial;
+    in-out property <bool> busy;
+    in-out property <bool> closing;
+    in-out property <bool> writing;
+    in-out property <bool> ready;
+    in-out property <bool> blocked;
+    in-out property <bool> needs-merge;
+    in-out property <bool> merged;
+    in-out property <bool> line-open;
+    in property <[ImportMeaning]> meanings;
+    in-out property <[ImportPreviewNode]> tree;
+    in-out property <bool> previewing;
+    in-out property <string> impact;
+    private property <int> current-preview;
+    private property <string> save-label: root.target==2 ? "替换并保存" : root.target==3 ? "追加并保存" : "导入并保存";
+    private property <bool> has-result: root.ready && !root.busy && root.tree.length>0 && root.checked-version==root.version;
+    pure callback preview-visible([ImportPreviewNode])->[ImportPreviewNode];
+    callback set-expansion(int,bool);
+    private property <[ImportPreviewNode]> display-rows: root.previewing ? root.preview-visible(root.tree) : [];
+    callback edit-line(int,bool);
+    callback can-paste-line()->bool;
+    public function show-options(){root.expanded=true;root.reviewing=false;}
+    public function return-to-line(){editor.return-to-line();}
+    function expand-all(expand:bool){
+        root.current-preview=0;
+        root.set-expansion(-1,expand);
+        outline.activate();
+    }
+    public function show-preview(){
+        if !root.has-result || root.line-open || editor.editing {return;}
+        root.current-preview=0;
+        root.previewing=true;
+        outline.activate();
+    }
+    function back-to-editor(){
+        root.previewing=false;
+        editor.return-to-line();
+    }
+    in-out property <string> notice;
+    in-out property <string> message;
+    in-out property <bool> reviewing;
+    in-out property <int> review-version;
+    in property <int> phrase-count;
+    in property <int> literal-count;
+    in property <int> close-count;
+    in property <string> explanation;
+    in-out property <bool> settings-pending;
+    out property <bool> composing: editor.composing || empty.preedit-text!="";
+    private property <bool> expanded;
+    private property <bool> all-files;
+    private property <bool> compact: root.width < 725px;
+    private property <bool> multiple: root.rows.length>1;
+    private property <bool> loaded: root.active>=0 && root.active<root.rows.length;
+    private property <ImportRow> current: root.rows[root.active];
+    private property <bool> editable: !root.closing && !root.writing && !root.blocked && !root.line-open;
+    private property <bool> can-change: root.editable && !editor.composing;
+    private property <bool> side: root.multiple && root.width>=930px && !collapsed;
+    private property <bool> collapsed;
+    private property <bool> include-gap;
+    private property <bool> include-profile;
+    private property <bool> include-quotes;
+    private property <bool> include-length;
+    callback act(string,int);
+    callback interrupt();
+    callback defer-check();
+    callback dismiss();
+    callback release();
+    callback refresh();
+    callback forget();
+    callback change(int,string);
+    callback history(bool);
+    callback review(int,bool);
+    callback apply-choices();
+    callback line-index(int,bool) -> int;
+    callback search(string,string,int,int,int);
+    public function finish-edit(){editor.finish();}
+    public function begin(){editor.begin-edit();}
+    public function locate(n:int){editor.locate(n);}
+    public function select-range(n:int,a:int,b:int){editor.select-range(n,a,b);}
+    public function focus-add(){empty.focus();}
+    public function focus-source(){editor.focus-source();}
+    in-out property <string> first-input;
+    public function reset(){
+        root.version+=1;root.target=0;root.relation=-1;root.serial=0;root.active=0;root.selected=1;
+        root.busy=false;root.closing=false;root.writing=false;root.ready=false;root.blocked=false;
+        root.line-open=false;root.merged=false;root.needs-merge=false;root.tree=[];root.previewing=false;root.impact="";root.notice="";
+        root.reviewing=false;root.settings-pending=false;root.expanded=false;root.all-files=false;
+        root.first-input="";root.message="原文件不会被修改。";
+    }
+    public function modified(){
+        root.version+=1;root.ready=false;root.merged=false;root.tree=[];root.previewing=false;root.impact="";root.notice="";
+        root.reviewing=false;root.settings-pending=false;root.all-files=false;
+        root.choices=[];
+        if root.busy {root.interrupt();}
+        root.refresh();
+        if root.loaded {
+            root.message="正在检查…";root.defer-check();
+        }else{
+            root.needs-merge=false;root.expanded=false;root.message="原文件不会被修改。";
+        }
+    }
+    function activate(i:int){
+        if !root.can-change || i<0 || i>=root.rows.length || i==root.active {return;}
+        editor.finish();
+        root.rows[root.active].selected=root.selected;
+        root.active=i;root.selected=max(1,root.current.selected);
+        root.reviewing=false;root.settings-pending=false;root.expanded=false;root.all-files=false;
+        root.refresh(); editor.locate(root.selected);
+        if !root.ready && !root.busy {root.defer-check();}
+    }
+    callback choose(int,bool);
+    function apply(){
+        if editor.composing {return;}
+        editor.finish();
+        if root.ready && !root.busy && root.editable {root.act(root.needs-merge && !root.merged ? "merge" : "save",-1);}
+    }
+    FocusScope {
+        width:root.width; height:root.height;
+        key-pressed(e)=>{
+            if root.previewing {
+                if e.text==Key.Escape && !root.writing {root.back-to-editor();return accept;}
+                return reject;
+            }
+            if e.text==Key.Escape {
+                if root.composing || editor.cancel() {return accept;}
+                if root.reviewing {root.reviewing=false;}
+                else if root.settings-pending {root.settings-pending=false;root.modified();}
+                else if root.expanded {root.expanded=false;}
+                else {root.dismiss();}
+                return accept;
+            }
+            if !root.loaded && e.modifiers.control && (e.text=="v" || e.text=="V") {root.act("paste",-1);return accept;}
+            return reject;
+        }
+        VerticalLayout {
+            visible:!root.previewing;
+            x:0px;y:0px;width:root.width;height:root.height;padding:10px;spacing:6px;
+            HorizontalLayout {
+                height:32px;spacing:6px;
+                add := Button {text:"添加文件…";enabled:root.can-change;clicked=>{root.act("add",-1);}}
+                Button {text:"粘贴文字";enabled:root.can-change;clicked=>{root.act("paste",-1);}}
+                if root.loaded && !root.compact : Text {text:"规则名称";vertical-alignment:center;}
+                if root.loaded && !root.compact : LineEdit {
+                    horizontal-stretch:1;min-width:80px;text:root.target==1 ? root.rows[0].label : root.current.label;
+                    enabled:root.can-change && root.target<2;accessible-label:"规则名称";
+                    edited=>{let i=root.target==1 ? 0 : root.active;root.rows[i].label=self.text;root.rows[i].renamed=true;root.modified();}
+                }
+                if root.loaded && !root.compact : ComboBox {
+                    width:112px; accessible-label:"查找范围";model:["文件名称","文件内容"];
+                    current-index:root.current.kind;enabled:root.can-change;
+                    selected=>{root.rows[root.active].kind=self.current-index;root.rows[root.active].options-changed=true;root.modified();}
+                }
+                if root.compact || !root.loaded : Rectangle {horizontal-stretch:1;}
+                if root.loaded && root.current.path!="" : Button {
+                    text:root.current.copy ? "还原原文" : "重新读取";enabled:root.can-change && !root.busy;
+                    clicked=>{editor.finish();root.act("original",root.active);}
+                    Tooltip {Text {text:root.current.path;max-width:480px;wrap:char-wrap;}}
+                }
+                if root.loaded : Button {text:"移除";enabled:root.can-change;clicked=>{editor.finish();root.act("remove",root.active);}}
+            }
+            if root.compact && root.loaded && (!root.reviewing || root.height>=510px) : HorizontalLayout {
+                height:32px;spacing:6px;
+                Text {text:"规则名称";vertical-alignment:center;}
+                LineEdit {horizontal-stretch:1;min-width:72px;accessible-label:"规则名称";
+                    enabled:root.can-change && root.target<2;text:root.target==1 ? root.rows[0].label : root.current.label;
+                    edited=>{let i=root.target==1 ? 0 : root.active;root.rows[i].label=self.text;root.rows[i].renamed=true;root.modified();}}
+                ComboBox {width:112px;accessible-label:"查找范围";model:["文件名称","文件内容"];
+                    current-index:root.current.kind;enabled:root.can-change;
+                    selected=>{root.rows[root.active].kind=self.current-index;root.rows[root.active].options-changed=true;root.modified();}}
+            }
+            if root.multiple && !root.side && (!root.reviewing || root.height>=510px) : HorizontalLayout {
+                height:32px;spacing:6px;
+                ComboBox {model:root.sources;current-index:root.active;horizontal-stretch:1;min-width:0px;
+                    accessible-label:"当前词表";enabled:root.can-change;selected=>{root.activate(self.current-index);}}
+                if root.width>=930px : Button {text:"展开列表";clicked=>{root.collapsed=false;}}
+            }
+            HorizontalLayout {
+                vertical-stretch:1;min-height:0px;spacing:8px;
+                if root.side : VerticalLayout {
+                    width:176px;spacing:4px;
+                    Button {height:32px;text:"收起列表";clicked=>{root.collapsed=true;}}
+                    ListView {
+                        for label[i] in root.sources : Button {
+                            height:34px;min-width:0px;text:label;enabled:root.can-change;
+                            checkable:true;checked:root.active==i;clicked=>{root.activate(i);}
+                            Tooltip {Text {text:root.rows[i].path;max-width:400px;wrap:char-wrap;}}
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch:1;min-width:0px;min-height:0px;
+                    Rectangle {
+                        visible:!root.loaded; x:0px;y:0px;width:parent.width;height:parent.height;
+                        background:Palette.background;border-color:Palette.foreground.transparentize(0.8);border-width:1px;border-radius:4px;
+                        if empty.text=="" && empty.preedit-text=="" : Text {
+                            x:12px;y:10px;height:22px;vertical-alignment:center;
+                            text:"拖入词表，或在这里输入、粘贴文字";color:Palette.foreground.transparentize(0.25);
+                        }
+                        empty := TextInput {
+                            x:12px;y:10px;width:parent.width - 24px;height:parent.height - 20px;
+                            accessible-label:"输入或粘贴词表";single-line:false;text <=> root.first-input;
+                            color:Palette.foreground;read-only:!root.editable;
+                            edited=>{if self.text!="" && self.preedit-text=="" {root.act("start",-1);}}
+                            changed preedit-text=>{if !root.loaded && self.text!="" && self.preedit-text=="" {root.act("start",-1);}}
+                        }
+                    }
+                    editor := ImportContent {
+                        visible:root.loaded; width:parent.width;height:parent.height;
+                        lines:root.view;issues:root.issues;has-hints:root.issues.length>0;
+                        content:root.current.text;editable:root.editable && (root.current.path=="" || root.current.digest!="");
+                        selected <=> root.selected;full <=> root.full;
+                        change(n,t)=>{root.change(n,t);}
+                        history(redo)=>{root.history(redo);}
+                        search(q,r,a,b,c)=>{root.search(q,r,a,b,c);}
+                        line-index(n,filtered)=>{return root.line-index(n,filtered);}
+                        checked:root.checked-version==root.version;
+                        passed:root.checked-version==root.version && root.current.passed;
+                        edit-line(n,paste)=>{root.reviewing=false;root.edit-line(n,paste);}
+                        options=>{root.show-options();}
+                        can-paste-line()=>{return root.can-paste-line();}
+                    }
+                }
+            }
+
+            if root.reviewing : VerticalLayout {
+                vertical-stretch:0;spacing:5px;
+                HorizontalLayout {
+                    height:32px;spacing:6px;
+                    Text {text:root.choices.length>0 ? "选择修改方式" : "查看说明";font-weight:600;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+                    if root.multiple : CheckBox {
+                        text:"所有词表";checked:root.all-files;
+                        toggled=>{root.all-files=self.checked;root.review(0,self.checked);}
+                    }
+                    if root.choices.length>0 : Button {text:"应用所选";enabled:root.can-change && !editor.editing;clicked=>{root.apply-choices();}}
+                    Button {text:"收起";clicked=>{root.reviewing=false;}}
+                }
+                if root.explanation!="" : Text {text:root.explanation;wrap:word-wrap;max-height:root.height<510px ? 22px : 44px;overflow:elide;
+                    Tooltip {Text {text:root.explanation;wrap:char-wrap;max-width:440px;}}}
+                if root.choices.length>1 : HorizontalLayout {
+                    height:32px;spacing:4px;alignment:start;
+                    if root.phrase-count>0 : Button {text:"只查文字 "+root.phrase-count;clicked=>{root.choose(0,true);}}
+                    if root.literal-count>0 : Button {text:"连引号查 "+root.literal-count;clicked=>{root.choose(1,true);}}
+                    if root.close-count>0 : Button {text:"补括号 "+root.close-count;clicked=>{root.choose(2,true);}}
+                    Button {text:"清除";clicked=>{root.choose(-1,false);}}
+                }
+                if root.choices.length>0 : ListView {
+                    height:min(root.height < 490px ? 64px : 144px,root.choices.length*64px);
+                    for c[i] in root.choices : Rectangle {
+                        height:64px;background:Palette.background;
+                        VerticalLayout {
+                            padding-left:4px;padding-right:8px;
+                            CheckBox {text:c.title;checked:c.checked;toggled=>{root.choose(i+3,self.checked);}
+                                Tooltip {Text {text:c.title;wrap:char-wrap;max-width:480px;}}}
+                            HorizontalLayout {padding-left:30px; Text {text:c.before+"   →   "+c.after;overflow:elide;vertical-alignment:center;
+                                Tooltip {Text {text:c.before+"\n→ "+c.after;max-width:480px;wrap:char-wrap;}}}}
+                        }
+                    }
+                }
+            }
+            if root.expanded && root.loaded && !root.settings-pending : Rectangle {
+                height:min(172px,max(70px,root.height*0.26));
+                for row[i] in root.rows : ImportOptions {
+                    visible:i==root.active;width:parent.width;height:parent.height;
+                    file:row.path!="" && !row.copy;editable:root.can-change;busy:root.busy;
+                    kind <=> row.kind;encoding <=> row.encoding;gap <=> row.gap;profile <=> row.profile;
+                    line-length <=> row.line-length;regex <=> row.regex;wildcards <=> row.wildcards;
+                    quotes <=> row.quotes;all <=> row.all;count-rows <=> row.count-rows;
+                    modified=>{root.rows[i].options-changed=true;root.modified();}
+                    settings=>{root.include-gap=false;root.include-profile=false;root.include-length=false;root.include-quotes=false;root.act("settings",i);}
+                }
+            }
+            if root.settings-pending : Text {
+                text:"仅应用于当前词表的全部条件，原文不变。";height:20px;vertical-alignment:center;
+            }
+            if root.settings-pending : FlexboxLayout {
+                height:root.width<820px ? 74px : 34px;spacing:6px;flex-wrap:wrap;
+                if root.current.old-gap!="" : CheckBox {text:"词距 "+root.current.old-gap;checked <=> root.include-gap;}
+                if root.current.old-profile>0 : CheckBox {text:root.current.old-profile==1 ? "相似方式：较严格" : root.current.old-profile==2 ? "相似方式：适中" : "相似方式：较宽松";checked <=> root.include-profile;}
+                if root.current.old-length>0 : CheckBox {text:root.current.old-length==1 ? "按 8192 字切分" : "按 20480 字切分";checked <=> root.include-length;}
+                if root.current.old-quotes>0 : CheckBox {text:root.current.old-quotes==2 ? "识别样式引号" : "不识别样式引号";checked <=> root.include-quotes;}
+                Button {text:"应用所选";enabled:root.include-gap || root.include-profile || root.include-length || root.include-quotes;
+                    clicked=>{
+                        root.rows[root.active].options-changed=true;
+                        if root.include-gap {root.rows[root.active].gap=root.current.old-gap;}
+                        if root.include-profile {root.rows[root.active].profile=root.current.old-profile;}
+                        if root.include-length {root.rows[root.active].line-length=root.current.old-length;}
+                        if root.include-quotes {root.rows[root.active].quotes=root.current.old-quotes==2;}
+                        root.modified();
+                    }}
+                Button {text:"取消";clicked=>{root.settings-pending=false;root.modified();}}
+            }
+            if !root.reviewing && root.loaded : HorizontalLayout {
+                height:32px;spacing:6px;
+                Button {text:root.expanded ? "收起选项" : "匹配选项";enabled:root.can-change;
+                    clicked=>{editor.finish();root.expanded=!root.expanded;root.reviewing=false;if root.settings-pending {root.modified();}}}
+                ComboBox {width:root.width<570px ? 146px : 186px;accessible-label:"导入方式";
+                    model:root.targets;current-index <=> root.target;enabled:root.can-change;selected=>{root.modified();}}
+                if root.needs-merge : ComboBox {width:122px;accessible-label:"同用途词表的关系";
+                    model:["任一份满足","每份都满足"];current-index <=> root.relation;enabled:root.can-change;selected=>{root.modified();}}
+                if root.has-result && (root.width>=570px || !root.needs-merge) : Button {
+                    text:"查看导入结果"; enabled:root.can-change && !editor.editing;
+                    clicked=>{root.show-preview();}
+                }
+                if root.issues.length>0 && !root.needs-merge : Button {
+                    text:"批量修正…";enabled:root.can-change && !editor.editing;
+                    clicked=>{root.expanded=false;root.all-files=false;root.review(0,false);}
+                }
+                Rectangle {horizontal-stretch:1;}
+            }
+            if root.impact!="" || root.notice!="" : Text {
+                text:root.impact + (root.impact!="" && root.notice!="" ? "。 " : "") + root.notice;
+                wrap:char-wrap; min-width:0px;vertical-stretch:0;
+            }
+            if root.loaded && !root.ready && !root.busy && !root.reviewing && root.issues.length==0 && root.message!="" : Text {
+                text:root.message;min-width:0px;wrap:char-wrap;vertical-stretch:0;accessible-live-region:polite;
+            }
+            HorizontalLayout {
+                height:32px;spacing:6px;
+                if root.has-result && root.width<570px && root.needs-merge : Button {
+                    text:"查看导入结果"; enabled:root.can-change && !editor.editing;
+                    clicked=>{root.show-preview();}
+                }
+                Text {text:root.loaded && !root.ready && !root.busy && !root.reviewing && root.issues.length==0 ? "" : root.message;
+                    min-width:0px;horizontal-stretch:1;vertical-alignment:center;overflow:elide;accessible-live-region:polite;
+                    Tooltip {Text {text:root.message;wrap:char-wrap;max-width:460px;}}}
+                Button {text:"取消";min-width:64px;enabled:!root.writing && !root.closing;clicked=>{root.dismiss();}}
+                Button {text:root.needs-merge && !root.merged ? "预览合并" : root.save-label;min-width:102px;primary:true;
+                    enabled:root.ready && !root.busy && root.can-change && !root.reviewing && !editor.editing;
+                    clicked=>{root.apply();}}
+            }
+        }
+        VerticalLayout {
+            visible:root.previewing;
+            x:0px;y:0px;width:root.width;height:root.height;padding:10px;spacing:6px;
+            HorizontalLayout {
+                height:32px;spacing:6px;
+                Text {text:"导入结果";font-weight:600;font-size:16px;vertical-alignment:center;horizontal-stretch:1;}
+                Button {text:"全部展开";clicked=>{root.expand-all(true);}}
+                Button {text:"全部折叠";clicked=>{root.expand-all(false);}}
+            }
+            Text {text:(root.impact!="" ? root.impact : root.message) + (root.notice!="" ? "。 " + root.notice : "");
+                min-width:0px;wrap:char-wrap;vertical-stretch:0;}
+            outline := ResultOutline {
+                vertical-stretch:1;min-height:0px;
+                rows:root.display-rows;current <=> root.current-preview;
+                toggle(i)=>{root.set-expansion(i,!root.tree[i].expanded);}
+            }
+            TextEdit {text:root.display-rows.length>root.current-preview ? root.display-rows[root.current-preview].caption : "";
+                read-only:true;height:min(92px,max(52px,root.height*0.15));accessible-label:"当前条件全文";}
+            HorizontalLayout {
+                height:32px;spacing:6px;
+                Button {text:"返回编辑";enabled:!root.writing;clicked=>{root.back-to-editor();}}
+                Rectangle {horizontal-stretch:1;}
+                Button {text:root.save-label;min-width:102px;primary:true;enabled:root.has-result && root.can-change;
+                    clicked=>{root.apply();}}
+            }
+        }
+    }
+}

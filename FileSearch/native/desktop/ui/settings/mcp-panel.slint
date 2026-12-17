@@ -1,0 +1,385 @@
+import { Button, CheckBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct McpChoice {
+    key: string,
+    label: string,
+    checked: bool,
+}
+
+export component McpPanel inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> busy;
+    in property <bool> known;
+    in property <bool> enabled-access;
+    in property <string> status;
+    in property <[McpChoice]> connections;
+    in property <[McpChoice]> jobs;
+    in property <[string]> root-paths;
+    in-out property <int> selected-root: -1;
+    in property <bool> history-previous;
+    in property <bool> history-more;
+    in property <string> review-title;
+    in property <string> review-details;
+    in property <int> review-kind;
+    in property <bool> can-approve;
+    in property <bool> can-revoke;
+    in property <color> ink;
+    in property <color> muted;
+    in property <color> line;
+    in-out property <string> roots;
+    in-out property <string> connection-label;
+
+    callback refresh();
+    callback enable-access();
+    callback begin-disable();
+    callback pick-root();
+    callback remove-root(int);
+    callback select-connection(string);
+    callback select-job(string, bool, bool);
+    callback select-all-jobs();
+    callback history-page(int);
+    callback review-approval();
+    callback review-revoke();
+    callback confirm();
+    callback cancel-review();
+    callback copy-config();
+    callback back();
+
+    border-color: root.line;
+    border-width: 1px;
+    border-radius: 7px;
+    private property <bool> may-select: root.known && root.enabled-access && !root.busy;
+    private property <int> connection-cursor: -1;
+    private property <int> job-cursor: -1;
+    changed connections => { root.connection-cursor = -1; }
+    changed jobs => { root.job-cursor = -1; }
+    function choose-job(index: int, control: bool, shift: bool) {
+        if index >= 0 && index < root.jobs.length {
+            root.job-cursor = index;
+            root.select-job(root.jobs[index].key, control, shift);
+        }
+    }
+
+    VerticalLayout {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        padding: 16px;
+        spacing: 8px;
+        if root.review-kind == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            Text {
+                text: "允许本机工具读取你授权的历史任务与目录。启用仅在本次运行期间有效；请先启用，再用所需工具连接。连接名称由对方提供，请只批准你信任的工具。";
+                color: root.ink; wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: !root.known ? "接入状态未确认" : root.enabled-access ? "已启用" : "已关闭"; color: root.ink; vertical-alignment: center; }
+                if root.known && root.enabled-access : Button { text: "关闭接入"; enabled: !root.busy; clicked => { root.begin-disable(); } }
+                if !root.known || !root.enabled-access : Button { text: "启用接入"; enabled: root.known && !root.busy; clicked => { root.enable-access(); } }
+                Button { text: "刷新连接"; enabled: !root.busy; clicked => { root.refresh(); } }
+                LineEdit {
+                    text <=> root.connection-label; accessible-label: "连接名称";
+                    enabled: !root.busy; min-width: 135px; max-width: 135px; horizontal-stretch: 0;
+                }
+                Button { text: "复制连接配置"; enabled: !root.busy; clicked => { root.copy-config(); } }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    min-width: max(190px, (root.width - 32px) * 0.3 - 14px);
+                    max-width: max(190px, (root.width - 32px) * 0.3 - 14px);
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    Text { text: "连接请求与已授权连接"; color: root.ink; font-weight: 600; }
+                    Rectangle {
+                        vertical-stretch: 1; border-width: 1px; border-color: root.line;
+                        connection-focus := FocusScope {
+                            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                            enabled: root.may-select && root.connections.length > 0;
+                            accessible-role: list; accessible-label: "连接请求与已授权连接";
+                            key-pressed(event) => {
+                                if event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End {
+                                    let index = event.text == Key.Home ? 0 : event.text == Key.End ? root.connections.length - 1 :
+                                        clamp(root.connection-cursor + (event.text == Key.UpArrow ? -1 : 1), 0, root.connections.length - 1);
+                                    root.connection-cursor = index;
+                                    root.select-connection(root.connections[index].key);
+                                    connection-list.ensure-row-visible(index, ScrollBehavior.instant);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            connection-list := ListView {
+                                width: parent.width; height: parent.height;
+                                for item[index] in root.connections : Rectangle {
+                                    height: 32px; background: item.checked ? (root.dark ? #304663 : #e6f0fc) : transparent;
+                                    border-width: connection-focus.has-focus && index == root.connection-cursor ? 1px : 0px;
+                                    border-color: root.ink;
+                                    accessible-role: list-item; accessible-label: item.label;
+                                    accessible-item-index: index; accessible-item-count: root.connections.length;
+                                    accessible-item-selectable: true; accessible-item-selected: item.checked;
+                                    accessible-action-default => { root.connection-cursor = index; connection-focus.focus(); root.select-connection(item.key); }
+                                    Text { x: 7px; width: parent.width - 14px; height: parent.height; text: item.label; color: root.ink; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                                    TouchArea { clicked => { root.connection-cursor = index; connection-focus.focus(); root.select-connection(item.key); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 7; spacing: 10px;
+                    VerticalLayout {
+                        vertical-stretch: 2; spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "允许访问的目录"; color: root.ink; font-weight: 600; vertical-alignment: center; }
+                            Button { text: "添加目录"; enabled: !root.busy; clicked => { root.pick-root(); } }
+                            Button { text: "移除所选"; enabled: !root.busy && root.selected-root >= 0 && root.selected-root < root.root-paths.length; clicked => { root.remove-root(root.selected-root); } }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                        }
+                        Rectangle {
+                            min-height: 60px; vertical-stretch: 1; border-width: 1px; border-color: root.line;
+                            root-keys := FocusScope {
+                            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                            accessible-role: list; accessible-label: "允许访问的目录";
+                            key-pressed(event) => {
+                                if root.root-paths.length > 0 && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                                    root.selected-root = clamp(root.selected-root + (event.text == Key.UpArrow ? -1 : 1), 0, root.root-paths.length - 1);
+                                    root-list.ensure-row-visible(root.selected-root, ScrollBehavior.instant);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            root-list := ListView {
+                                width: parent.width; height: parent.height;
+                                for path[index] in root.root-paths : Rectangle {
+                                    height: 32px; background: root.selected-root == index ? (root.dark ? #304663 : #e6f0fc) : transparent;
+                                    accessible-role: list-item; accessible-label: path;
+                                    accessible-item-index: index; accessible-item-count: root.root-paths.length;
+                                    accessible-item-selectable: true; accessible-item-selected: root.selected-root == index;
+                                    accessible-action-default => { root.selected-root = index; root-keys.focus(); }
+                                    Text { x: 7px; height: parent.height; width: parent.width - 14px; text: path; color: root.ink; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                                    TouchArea { clicked => { root.selected-root = index; root-keys.focus(); } }
+                                }
+                            }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        vertical-stretch: 3; spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "选择要共享的历史任务（本页可多选）"; color: root.ink; font-weight: 600; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                            Button { text: "上一页"; enabled: !root.busy && root.history-previous; clicked => { root.history-page(-1); } }
+                            Button { text: "下一页"; enabled: !root.busy && root.history-more; clicked => { root.history-page(1); } }
+                            Button { text: "刷新任务"; enabled: !root.busy; clicked => { root.history-page(0); } }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1; border-width: 1px; border-color: root.line;
+                            job-focus := FocusScope {
+                                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                                enabled: !root.busy && root.jobs.length > 0;
+                                accessible-role: list; accessible-id: "searchtool-mcp-history-list"; accessible-label: "选择要共享的历史任务";
+                                key-pressed(event) => {
+                                    if event.modifiers.alt || event.modifiers.meta || root.jobs.length == 0 { return reject; }
+                                    if event.modifiers.control && !event.modifiers.shift && (event.text == "a" || event.text == "A") {
+                                        root.select-all-jobs(); return accept;
+                                    }
+                                    if event.text == Key.Space && root.job-cursor >= 0 {
+                                        root.choose-job(root.job-cursor, event.modifiers.control, event.modifiers.shift); return accept;
+                                    }
+                                    if event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End || event.text == Key.PageUp || event.text == Key.PageDown {
+                                        let direction = event.text == Key.UpArrow || event.text == Key.PageUp ? -1 : 1;
+                                        let distance = event.text == Key.PageUp || event.text == Key.PageDown ? max(1, floor(job-list.height / 32px)) : 1;
+                                        let index = event.text == Key.Home ? 0 : event.text == Key.End ? root.jobs.length - 1 : clamp(root.job-cursor + direction * distance, 0, root.jobs.length - 1);
+                                        if event.modifiers.control && !event.modifiers.shift { root.job-cursor = index; }
+                                        else { root.choose-job(index, event.modifiers.control, event.modifiers.shift); }
+                                        job-list.ensure-row-visible(index, ScrollBehavior.instant);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                                job-list := ListView {
+                                    width: parent.width; height: parent.height;
+                                    for item[index] in root.jobs : Rectangle {
+                                        height: 32px; background: item.checked ? (root.dark ? #304663 : #e6f0fc) : transparent;
+                                        border-width: job-focus.has-focus && index == root.job-cursor ? 1px : 0px;
+                                        border-color: root.ink;
+                                        accessible-role: list-item; accessible-id: "searchtool-mcp-history-item"; accessible-label: item.label;
+                                        accessible-item-index: index; accessible-item-count: root.jobs.length;
+                                        accessible-item-selectable: true; accessible-item-selected: item.checked;
+                                        accessible-action-default => { job-focus.focus(); root.choose-job(index, false, false); }
+                                        accessible-action-set-value(value) => {
+                                            job-focus.focus();
+                                            if value == "select" { root.choose-job(index, false, false); }
+                                            if value == "add" && !item.checked { root.choose-job(index, true, false); }
+                                            if value == "remove" && item.checked { root.choose-job(index, true, false); }
+                                        }
+                                        Text { x: 7px; width: parent.width - 14px; height: parent.height; text: item.label; color: root.ink; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                                        job-hit := TouchArea {
+                                            private property <bool> control-down;
+                                            private property <bool> shift-down;
+                                            pointer-event(event) => {
+                                                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                                    self.control-down = event.modifiers.control; self.shift-down = event.modifiers.shift; job-focus.focus();
+                                                }
+                                            }
+                                            clicked => { root.choose-job(index, self.control-down, self.shift-down); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: "批准所选连接"; enabled: root.known && !root.busy; clicked => { root.review-approval(); } }
+                Button { text: "拒绝 / 撤销连接"; enabled: root.known && !root.busy; clicked => { root.review-revoke(); } }
+                Button { text: "关闭"; enabled: !root.busy; clicked => { root.back(); } }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+            }
+        }
+        if root.review-kind != 0 : VerticalLayout {
+            spacing: 8px; vertical-stretch: 1;
+            Text { text: root.review-title; color: root.ink; font-weight: 700; wrap: word-wrap; }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 6px;
+                    Text { text: root.review-details; accessible-role: text; accessible-label: "操作确认详情\n" + root.review-details; color: root.ink; wrap: char-wrap; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Button { text: "取消"; enabled: !root.busy; clicked => { root.cancel-review(); } }
+                Button { text: root.review-kind == 1 ? "确认授权" : "确认撤销"; enabled: !root.busy; clicked => { root.confirm(); } }
+            }
+        }
+        if root.status != "" : Text { text: root.status; color: root.ink; wrap: word-wrap; }
+    }
+}
+
+export component McpWindow inherits Window {
+    title: "本机工具接入";
+    preferred-width: 964px; preferred-height: 681px;
+    min-width: 784px; min-height: 521px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> busy;
+    in property <bool> known;
+    in property <bool> enabled-access;
+    in property <string> status;
+    in property <[McpChoice]> connections;
+    in property <[McpChoice]> jobs;
+    in property <[string]> root-paths;
+    in-out property <int> selected-root: -1;
+    in property <bool> history-previous;
+    in property <bool> history-more;
+    in property <string> review-title;
+    in property <string> review-details;
+    in property <int> review-kind;
+    in property <bool> can-approve;
+    in property <bool> can-revoke;
+    in-out property <string> roots;
+    in-out property <string> connection-label;
+    callback roots-edited(string);
+    callback label-edited(string);
+    callback refresh();
+    callback enable-access();
+    callback begin-disable();
+    callback pick-root();
+    callback remove-root(int);
+    callback select-connection(string);
+    callback select-job(string, bool, bool);
+    callback select-all-jobs();
+    callback history-page(int);
+    callback review-approval();
+    callback review-revoke();
+    callback confirm();
+    callback cancel-review();
+    callback copy-config();
+    callback back();
+    changed roots => { root.roots-edited(root.roots); }
+    changed connection-label => { root.label-edited(root.connection-label); }
+    background: root.dark ? #212b39 : #ffffff;
+    FocusScope {
+        width: root.width; height: root.height;
+        capture-key-pressed(event) => { if event.text == Key.Escape { root.back(); return accept; } return reject; }
+        McpPanel {
+            width: parent.width; height: parent.height;
+            dark: root.dark;
+            ink: root.dark ? #e5edf6 : #24354c;
+            muted: root.dark ? #a3b4c7 : #61748a;
+            line: root.dark ? #3b4656 : #dce3ed;
+            busy: root.busy;
+            known: root.known;
+            enabled-access: root.enabled-access;
+            status: root.status;
+            connections: root.connections;
+            jobs: root.jobs;
+            root-paths: root.root-paths;
+            selected-root <=> root.selected-root;
+            history-previous: root.history-previous;
+            history-more: root.history-more;
+            review-title: root.review-title;
+            review-details: root.review-details;
+            review-kind: 0;
+            can-approve: root.can-approve;
+            can-revoke: root.can-revoke;
+            roots <=> root.roots;
+            connection-label <=> root.connection-label;
+            refresh => { root.refresh(); }
+            enable-access => { root.enable-access(); }
+            begin-disable => { root.begin-disable(); }
+            pick-root => { root.pick-root(); }
+            remove-root(arg0) => { root.remove-root(arg0); }
+            select-connection(arg0) => { root.select-connection(arg0); }
+            select-job(arg0, arg1, arg2) => { root.select-job(arg0, arg1, arg2); }
+            select-all-jobs => { root.select-all-jobs(); }
+            history-page(arg0) => { root.history-page(arg0); }
+            review-approval => { root.review-approval(); }
+            review-revoke => { root.review-revoke(); }
+            confirm => { root.confirm(); }
+            cancel-review => { root.cancel-review(); }
+            copy-config => { root.copy-config(); }
+            back => { root.back(); }
+        }
+    }
+}
+
+export component McpReviewWindow inherits Window {
+    title: "确认 AI 访问范围";
+    preferred-width: 664px; preferred-height: 521px;
+    min-width: 464px; min-height: 311px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> busy;
+    in property <string> details;
+    callback confirm();
+    callback cancel();
+    background: root.dark ? #212b39 : #ffffff;
+    public function focus-cancel() { cancel-button.focus(); }
+    FocusScope {
+        width: root.width; height: root.height;
+        capture-key-pressed(event) => { if event.text == Key.Escape && !root.busy { root.cancel(); return accept; } return reject; }
+        VerticalLayout {
+            padding: 16px; spacing: 10px;
+            TextEdit {
+                text: root.details; read-only: true; vertical-stretch: 1;
+                accessible-label: "操作确认详情";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Button { text: "确认授权"; enabled: !root.busy; min-width: 90px; clicked => { root.confirm(); } }
+                cancel-button := Button { text: "取消"; enabled: !root.busy; min-width: 90px; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

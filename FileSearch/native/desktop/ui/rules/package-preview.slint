@@ -1,0 +1,158 @@
+import { Button, CheckBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct PackageChoice { index: int, name: string, state: string, included: bool }
+
+component PackageHeader inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    callback sort();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.sort(); }
+    Text { text: root.label; color: root.ink; width: parent.width; height: parent.height; vertical-alignment: center; accessible-role: none; }
+    TouchArea { clicked => { root.sort(); } }
+}
+
+export component PackagePreviewWindow inherits Window {
+    preferred-width: 1034px; preferred-height: 611px; min-width: 664px; min-height: 361px;
+    in property <bool> backup;
+    in property <bool> dark;
+    in property <string> ui-font;
+    in property <[PackageChoice]> choices;
+    in property <string> summary;
+    in property <string> status;
+    in property <string> batch;
+    in property <bool> excess;
+    in property <bool> toggle-on;
+    in property <bool> can-proceed;
+    in property <int> selected: -1;
+    in-out property <string> query;
+    in property <int> sort-column;
+    callback sort-by(int);
+    public function show-selected() {
+        if root.selected >= 0 { list.ensure-row-visible(root.selected, ScrollBehavior.instant); }
+    }
+    callback filter(string);
+    callback action(int);
+    callback inspect(int);
+    callback mark(int, bool);
+    callback cancel();
+    callback proceed();
+    private property <color> ink: root.dark ? #ecf0f6 : #18212f;
+    private property <color> selected-color: root.dark ? #354d69 : #e5eeff;
+    background: root.dark ? #181b21 : #f4f6f8;
+    default-font-family: root.ui-font;
+    title: root.backup ? "预览规则备份" : "预览原生规则内容包";
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            padding: 12px; spacing: root.height < 420px ? 4px : 8px;
+            Text { text: root.title; font-size: 19px; font-weight: 700; color: root.ink; }
+            Text { text: "勾选要导入的规则，点选一行查看条件摘要。继续后仍需确认；所选规则会按原顺序新增，不替换已有规则。\n"
+                + (root.backup ? "同时保留分组、标记和启停状态；样例和历史结果不在备份内。" : "分组、标签、启停状态、样例和历史结果不在包内。")
+                + (root.batch == "" ? "" : "\n规则较多，已勾选当前可容纳的第一部分；其他规则可在整理本机规则后选择导入。");
+                wrap: word-wrap; color: root.ink; }
+            HorizontalLayout {
+                height: 32px; spacing: 8px;
+                Text { text: "查找规则"; color: root.ink; vertical-alignment: center; }
+                LineEdit { text <=> root.query; accessible-label: root.backup ? "查找规则名称、分组或标记" : "查找规则名称"; edited(value) => { root.filter(value); }
+                    placeholder-text: root.backup ? "按名称、分组或标记查找；不会改变已勾选的规则。" : "按名称查找；不会改变已勾选的规则。"; }
+            }
+            HorizontalLayout {
+                height: 34px; spacing: 8px;
+                Button { text: "全选全部"; clicked => { root.action(0); } }
+                Button { text: "清空全部"; clicked => { root.action(1); } }
+                if root.batch != "": Button { text: root.batch; clicked => { root.action(2); } }
+                if root.query != "": Button { text: root.toggle-on ? "勾选显示项" : "取消显示项"; enabled: root.choices.length > 0; clicked => { root.action(3); } }
+                if root.excess: Button { text: "按可用容量调整"; accessible-description: "按原顺序调整全部已选规则，包括筛选后未显示的规则；不会自动导入。"; clicked => { root.action(4); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            panels := Rectangle {
+                vertical-stretch: 1;
+                private property <bool> stacked: self.width < 740px;
+                // Leave room for one complete row below the header in a short window.
+                private property <length> list-height: self.stacked ? min(self.height, max(62px, self.height / 2)) : self.height;
+                VerticalLayout {
+                    x: 0px; y: 0px;
+                    width: panels.stacked ? panels.width : panels.width / 2;
+                    height: panels.list-height;
+                    HorizontalLayout {
+                        height: 30px;
+                        Text { width: 55px; text: "导入"; color: root.ink; horizontal-alignment: center; vertical-alignment: center; }
+                        PackageHeader { label: "名称" + (root.sort-column == 1 ? " ▲" : root.sort-column == -1 ? " ▼" : "");
+                            ink: root.ink; horizontal-stretch: 1; sort => { root.sort-by(1); } }
+                        if root.backup: PackageHeader { label: "状态" + (root.sort-column == 2 ? " ▲" : root.sort-column == -2 ? " ▼" : "");
+                            ink: root.ink; width: 70px; sort => { root.sort-by(2); } }
+                    }
+                    grid := FocusScope {
+                        min-height: 0px; vertical-stretch: 1;
+                        key-pressed(e) => {
+                            if root.choices.length == 0 { return reject; }
+                            let i = root.selected;
+                            if e.text == Key.PageUp || e.text == Key.PageDown {
+                                let step = max(1, floor(list.visible-height / 32px));
+                                let next = clamp(i + (e.text == Key.PageUp ? -step : step), 0, root.choices.length - 1);
+                                list.ensure-row-visible(next, ScrollBehavior.instant);
+                                root.inspect(next); return accept;
+                            }
+                            if e.text == Key.Space {
+                                // Filtering can leave the grid without a current row.
+                                if i >= 0 && i < root.choices.length {
+                                    root.mark(root.choices[i].index,!root.choices[i].included);
+                                }
+                                return accept;
+                            }
+                            if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Home || e.text == Key.End {
+                                let next = e.text == Key.Home ? 0 : e.text == Key.End ? root.choices.length - 1 :
+                                    clamp(i + (e.text == Key.UpArrow ? -1 : 1), 0, root.choices.length - 1);
+                                list.ensure-row-visible(next, ScrollBehavior.instant);
+                                root.inspect(next); return accept;
+                            }
+                            return reject;
+                        }
+                        list := ListView {
+                            height: parent.height;
+                            accessible-label: "规则包中待选择的规则";
+                            horizontal-scrollbar-policy: always-off;
+                            for row[i] in root.choices: Rectangle {
+                                height: 32px; background: i == root.selected ? root.selected-color : transparent;
+                                TouchArea { clicked => { grid.focus(); root.inspect(i); } }
+                                HorizontalLayout {
+                                    HorizontalLayout { width: 55px; alignment: center;
+                                        CheckBox { checked: row.included; accessible-label: "导入 " + row.name; toggled => { root.mark(row.index,self.checked); } } }
+                                    Text { text: row.name; color: root.ink; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                    if root.backup: Text { text: row.state; width: 70px; color: root.ink; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+                TextEdit {
+                    x: panels.stacked ? 0px : panels.width / 2 + 8px;
+                    y: panels.stacked ? panels.list-height + 6px : 0px;
+                    width: panels.width - self.x; height: max(0px, panels.height - self.y);
+                    read-only: true; wrap: no-wrap; text: root.summary; accessible-label: "所选规则摘要（只读）";
+                }
+            }
+            ScrollView {
+                height: min(root.height < 420px ? 32px : 64px, message.preferred-height);
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: message.preferred-height;
+                message := Text {
+                    width: parent.width - 10px;
+                    text: root.status; color: root.ink; wrap: word-wrap; accessible-live-region: polite;
+                }
+            }
+            HorizontalLayout {
+                height: 36px; spacing: 8px; alignment: end;
+                Button { text: "取消"; clicked => { root.cancel(); } }
+                Button { text: "使用选中项继续…"; enabled: root.can-proceed; primary: true; clicked => { root.proceed(); } }
+            }
+        }
+    }
+}

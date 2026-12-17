@@ -1,0 +1,248 @@
+import { Button } from "std-widgets.slint";
+
+export enum WordListTool {
+    no-action, duplicate, show-duplicates, mark-duplicates, sort-text, sort-line, restore-order,
+    move-up, move-down, move-to, replace-marked, copy-marked, export-marked, delete-marked, clear-marks,
+}
+
+export struct WordListToolState {
+    duplicate: bool, restore: bool, move-up: bool, move-down: bool, move-to: bool,
+    marked: int, marked-count: string, clear: bool,
+}
+
+struct ToolRow { caption: string, tool: WordListTool, available: bool, branch: int }
+
+component EntryToolItem inherits Rectangle {
+    in property <ToolRow> entry;
+    in property <bool> dark;
+    in property <bool> active;
+    callback hovered();
+    callback selected();
+    private property <color> ink: root.dark ? (root.entry.available ? #e5edf6 : #8d9aab) :
+        (root.entry.available ? #222222 : #a8a8a8);
+    background: root.entry.available && (pointer.has-hover || root.active) ? (root.dark ? #304663 : #e8e8e8) : transparent;
+    accessible-role: button; accessible-label: root.entry.caption; accessible-enabled: root.entry.available;
+    accessible-id: "searchtool-current-rule-menu-item";
+    accessible-action-default => { if root.entry.available { root.selected(); } }
+    forward-focus: item-focus;
+    changed active => { if self.active && self.visible && root.entry.available { item-focus.focus(); } }
+    item-focus := FocusScope { enabled: root.entry.available; }
+    pointer := TouchArea {
+        clicked => { if root.entry.available { root.selected(); } }
+        moved => { if self.has-hover { root.hovered(); } }
+    }
+    Text {
+        x: 13px; y: -0.5px; width: parent.width - (root.entry.branch > 0 ? 32px : 17px); height: parent.height;
+        text: root.entry.caption; font-size: 13px; color: root.ink;
+        vertical-alignment: center; overflow: elide; accessible-role: none;
+    }
+    if root.entry.tool == WordListTool.replace-marked : Text {
+        x: parent.width - 66px; width: 56px; height: parent.height;
+        text: "Ctrl+H"; font-size: 13px; color: root.ink; horizontal-alignment: right;
+        vertical-alignment: center; overflow: elide; accessible-role: none;
+    }
+    if root.entry.branch > 0 : Text {
+        x: parent.width - 18px; width: 12px; height: parent.height;
+        text: "›"; color: root.ink; vertical-alignment: center; accessible-role: none;
+    }
+}
+
+export component WordListEntryTools inherits Rectangle {
+    in property <bool> enabled;
+    in property <bool> dark;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    in property <WordListToolState> state;
+    callback opening();
+    callback invoked(WordListTool);
+    public function focus-trigger() { trigger.focus(); }
+    private property <int> main-index: -1;
+    private property <int> child-index: -1;
+    private property <int> branch: 0;
+    private property <bool> marked: root.state.marked > 0;
+    private property <length> main-width: root.marked ? 220px : 139px;
+    private property <length> child-width: root.branch == 1 ? 170px : root.branch == 2 ? 105px : 165px;
+    private property <length> main-height: root.marked ? 166px : 134px;
+    private property <length> child-height: root.branch == 1 ? 69px : root.branch == 2 ? 205px : 134px;
+    private property <length> main-left: min(0px, root.viewport-width - root.absolute-position.x - root.main-width);
+    private property <bool> child-at-left: root.absolute-position.x + root.main-left + root.main-width + root.child-width > root.viewport-width;
+    private property <length> main-top: root.absolute-position.y + root.height + root.main-height <= root.viewport-height ? root.height - 3px : -root.main-height;
+    private property <length> child-top: min(root.row-top(root.branch), root.viewport-height - root.absolute-position.y - root.main-top - root.child-height);
+    private property <length> popup-top: root.branch > 0 ? min(0px, root.child-top) : 0px;
+    private property <color> background-color: root.dark ? #212b39 : #f9f9f9;
+    private property <color> line-color: root.dark ? #3b4656 : #eaeaea;
+    private property <[ToolRow]> primary-rows: [
+        { caption: "复制为新条目", tool: duplicate, available: root.state.duplicate, branch: 0 },
+        { caption: "检查重复条目", tool: no-action, available: true, branch: 1 },
+        { caption: "排序与移动", tool: no-action, available: true, branch: 2 },
+        { caption: "处理当前显示的勾选项（" + root.state.marked-count + " 条）", tool: no-action, available: root.marked, branch: 3 },
+        { caption: "清除全部勾选", tool: clear-marks, available: root.state.clear, branch: 0 },
+    ];
+    private property <[ToolRow]> duplicate-rows: [
+        { caption: "查看重复项…", tool: show-duplicates, available: true, branch: 0 },
+        { caption: "勾选重复项（跳过首条）", tool: mark-duplicates, available: true, branch: 0 },
+    ];
+    private property <[ToolRow]> order-rows: [
+        { caption: "按文字排序", tool: sort-text, available: true, branch: 0 },
+        { caption: "按源行号排序", tool: sort-line, available: true, branch: 0 },
+        { caption: "恢复源顺序", tool: restore-order, available: root.state.restore, branch: 0 },
+        { caption: "上移", tool: move-up, available: root.state.move-up, branch: 0 },
+        { caption: "下移", tool: move-down, available: root.state.move-down, branch: 0 },
+        { caption: "移到行…", tool: move-to, available: root.state.move-to, branch: 0 },
+    ];
+    private property <[ToolRow]> marked-rows: [
+        { caption: "批量替换…", tool: replace-marked, available: true, branch: 0 },
+        { caption: "复制条目文字", tool: copy-marked, available: true, branch: 0 },
+        { caption: "导出条目…", tool: export-marked, available: true, branch: 0 },
+        { caption: "删除条目…", tool: delete-marked, available: true, branch: 0 },
+    ];
+    private property <[ToolRow]> secondary-rows: root.branch == 1 ? root.duplicate-rows :
+        root.branch == 2 ? root.order-rows : root.marked-rows;
+
+    function row-top(index: int) -> length { return 2px + Math.ceil(index * 32.5) * 1px; }
+    function following(rows: [ToolRow], from: int, step: int) -> int {
+        let n = rows.length;
+        let a = Math.mod(from + step + n, n);
+        let b = Math.mod(a + step + n, n);
+        let c = Math.mod(b + step + n, n);
+        let d = Math.mod(c + step + n, n);
+        let e = Math.mod(d + step + n, n);
+        let f = Math.mod(e + step + n, n);
+        if rows[a].available { return a; }
+        if rows[b].available { return b; }
+        if rows[c].available { return c; }
+        if rows[d].available { return d; }
+        if rows[e].available { return e; }
+        if rows[f].available { return f; }
+        return -1;
+    }
+
+    function dismiss() {
+        popup.close();
+        root.branch = 0;
+        root.main-index = -1;
+        root.child-index = -1;
+        root.focus-trigger();
+    }
+
+    function activate(row: ToolRow) {
+        if !root.enabled || !row.available { return; }
+        if row.branch > 0 {
+            root.branch = row.branch;
+            root.child-index = root.following(root.secondary-rows, -1, 1);
+        } else {
+            root.dismiss();
+            root.invoked(row.tool);
+        }
+    }
+
+    changed enabled => { if !root.enabled && popup.is-open { popup.close(); } }
+    trigger := Button {
+        width: parent.width; height: parent.height;
+        accessible-label: "词表工具";
+        enabled: root.enabled;
+        clicked => {
+            if popup.is-open { root.dismiss(); }
+            else {
+                root.main-index = -1;
+                root.child-index = -1;
+                root.branch = 0;
+                root.opening();
+                popup.show();
+            }
+        }
+    }
+    Text {
+        x: 13px; height: parent.height; width: 56px;
+        text: "词表工具"; font-size: 13px; vertical-alignment: center;
+        color: root.dark ? #e5edf6 : #222222; accessible-role: none;
+    }
+    Text {
+        x: 71px; height: parent.height; width: 12px;
+        text: "▾"; font-family: "Segoe UI Symbol"; font-size: 12px; vertical-alignment: center;
+        color: root.dark ? #e5edf6 : #24354c; accessible-role: none;
+    }
+    popup := PopupWindow {
+        x: root.main-left - (root.branch > 0 && root.child-at-left ? root.child-width - 1px : 0px);
+        y: root.main-top + root.popup-top;
+        width: root.main-width + (root.branch > 0 ? root.child-width - 1px : 0px);
+        height: max(root.main-height, root.branch > 0 ? root.child-top + root.child-height : 0px) - root.popup-top;
+        close-policy: close-on-click-outside;
+        forward-focus: keyboard;
+        keyboard := FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.LeftArrow {
+                    if root.branch > 0 { root.branch = 0; root.child-index = -1; keyboard.focus(); }
+                    else if event.text == Key.Escape { root.dismiss(); }
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    if root.branch == 0 && root.main-index >= 0 && root.primary-rows[root.main-index].branch > 0 {
+                        root.activate(root.primary-rows[root.main-index]);
+                    }
+                    return accept;
+                }
+                if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                    let step = event.text == Key.DownArrow || event.text == Key.Home ? 1 : -1;
+                    let edge = event.text == Key.Home || event.text == Key.End;
+                    if root.branch > 0 {
+                        let from = root.child-index < 0 || edge ? (step > 0 ? -1 : root.secondary-rows.length) : root.child-index;
+                        root.child-index = root.following(root.secondary-rows, from, step);
+                    } else {
+                        let from = root.main-index < 0 || edge ? (step > 0 ? -1 : root.primary-rows.length) : root.main-index;
+                        root.main-index = root.following(root.primary-rows, from, step);
+                    }
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    if root.branch > 0 && root.child-index >= 0 { root.activate(root.secondary-rows[root.child-index]); }
+                    else if root.main-index >= 0 { root.activate(root.primary-rows[root.main-index]); }
+                    return accept;
+                }
+                if event.text == Key.Tab || event.text == Key.Backtab { root.dismiss(); return accept; }
+                return reject;
+            }
+            Rectangle {
+                x: root.branch > 0 && root.child-at-left ? root.child-width - 1px : 0px;
+                y: -root.popup-top;
+                width: root.main-width; height: root.main-height; border-width: 1px; border-radius: 6px;
+                border-color: root.line-color; background: root.background-color;
+                accessible-role: groupbox; accessible-label: "词表工具菜单";
+                accessible-id: "searchtool-current-rule-menu";
+                for row[index] in root.primary-rows : EntryToolItem {
+                    x: 1px; y: root.row-top(index == 4 && !root.marked ? 3 : index);
+                    visible: index != 3 || root.marked; width: parent.width - 1px;
+                    height: Math.mod(index == 4 && !root.marked ? 3 : index, 2) == 0 ? 33px : 32px;
+                    entry: row; dark: root.dark; active: root.main-index == index && root.branch == 0;
+                    hovered => {
+                        if root.main-index != index || root.branch != row.branch {
+                            root.main-index = index;
+                            root.branch = row.branch;
+                            root.child-index = -1;
+                        }
+                    }
+                    selected => { root.main-index = index; root.activate(row); }
+                }
+            }
+            if root.branch > 0 : Rectangle {
+                x: root.child-at-left ? 0px : root.main-width - 1px; y: root.child-top - root.popup-top;
+                width: root.child-width; height: root.child-height; border-width: 1px; border-radius: 6px;
+                border-color: root.line-color; background: root.background-color;
+                accessible-role: groupbox;
+                accessible-id: "searchtool-current-rule-menu";
+                accessible-label: root.branch == 1 ? "检查重复条目" : root.branch == 2 ? "排序与移动" : "处理当前显示的勾选项";
+                if root.branch == 2 : Rectangle {
+                    x: 1px; y: 101px; width: parent.width - 2px; height: 1px; background: root.line-color;
+                    accessible-role: groupbox; accessible-id: "searchtool-current-rule-menu-separator";
+                }
+                for row[index] in root.secondary-rows : EntryToolItem {
+                    x: 1px; y: root.row-top(index) + (root.branch == 2 && index >= 3 ? 5px : 0px);
+                    width: parent.width - 1px; height: Math.mod(index, 2) == 0 ? 33px : 32px;
+                    entry: row; dark: root.dark; active: root.child-index == index;
+                    hovered => { root.child-index = index; }
+                    selected => { root.activate(row); }
+                }
+            }
+        }
+    }
+}

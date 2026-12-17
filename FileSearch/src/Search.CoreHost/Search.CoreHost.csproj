@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><ApplicationManifest>app.manifest</ApplicationManifest></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Search.Application/Search.Application.csproj" />
+    <ProjectReference Include="../Search.Infrastructure/Search.Infrastructure.csproj" />
+    <ProjectReference Include="../Search.Client/Search.Client.csproj" />
+  </ItemGroup>
+  <Import Project="../../reader-worker/reader-worker.targets" Condition="Exists('../../reader-worker/reader-worker.targets')" />
+</Project>

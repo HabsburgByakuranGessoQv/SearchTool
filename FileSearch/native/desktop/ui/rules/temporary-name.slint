@@ -1,0 +1,380 @@
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct NameWorkRow {
+    key: int, depth: int, badge: string, summary: string, relation: string, path: string,
+    status: string, group: bool, expanded: bool,
+}
+export struct NameWorkPart { kind: int, text: string }
+
+component SectionTitle inherits Rectangle {
+    in property <string> caption;
+    in property <color> ink;
+    height: 30px;
+    Text { x: 9px; height: parent.height; text: root.caption; color: root.ink; font-weight: 650; vertical-alignment: center; }
+}
+
+export component TemporaryNameWindow inherits Window {
+    title: "名称条件";
+    preferred-width: 924px;
+    preferred-height: 581px;
+    min-width: 524px;
+    min-height: 351px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in property <bool> dark;
+    background: root.dark ? #212b39 : #f3f5f7;
+    private property <color> ink: root.dark ? #eef3fa : #192332;
+    private property <color> muted: root.dark ? #bbcadb : #445a72;
+    private property <color> band: root.dark ? #303e51 : #e7edf4;
+    private property <color> line: root.dark ? #506275 : #c6d4e5;
+    private property <color> panel: root.dark ? #263343 : #ffffff;
+    private property <color> selected-background: root.dark ? #344f6d : #e4edf9;
+    private property <bool> compact: root.width < 866px;
+
+    in property <bool> full-path;
+    in property <bool> busy;
+    in property <string> error;
+    in-out property <string> query <=> search.text;
+    in-out property <string> overview-query;
+    in-out property <int> view-mode;
+    in-out property <int> overview-kind;
+    in-out property <int> overview-logic;
+    in-out property <bool> current-group;
+    in-out property <bool> show-complete;
+    in-out property <int> active-pane;
+    in property <[NameWorkRow]> outline;
+    in property <[NameWorkRow]> overview;
+    in property <int> selected-key;
+    in property <int> nodes;
+    in property <int> groups;
+    in property <int> hits;
+    in property <bool> in-group;
+    in property <bool> can-remove;
+    in property <bool> can-move-up;
+    in property <bool> can-move-down;
+    callback move-child(int);
+    in property <string> scope-label;
+    in property <string> logic-path;
+    in property <string> checked-summary;
+    in property <string> complete-text;
+    in property <int> kind;
+    in-out property <string> match-text;
+    in-out property <bool> whole-words;
+    in-out property <bool> from-start;
+    in-out property <bool> to-end;
+    in property <[NameWorkPart]> parts;
+    in property <string> word-list-path;
+    in property <string> word-list-status;
+    in property <string> word-list-sample;
+    in property <bool> word-list-has-preview;
+    in-out property <bool> word-list-sample-open;
+    private property <bool> word-list-scroll-pending;
+    changed word-list-sample-open => {
+        if root.word-list-sample-open { root.word-list-scroll-pending = true; }
+    }
+    Timer {
+        interval: 32ms; running: root.word-list-scroll-pending;
+        triggered => {
+            root.word-list-scroll-pending = false;
+            if root.word-list-sample-open {
+                detail-scroll.content-y = min(0px, detail-scroll.visible-height - detail-scroll.content-height);
+            }
+        }
+    }
+    in-out property <int> word-list-encoding;
+    in-out property <bool> word-list-whole;
+    private property <bool> has-text: root.kind < 4;
+    private property <bool> show-structure: root.view-mode != 2 && (!root.compact || root.active-pane == 0);
+    private property <bool> show-overview: root.view-mode != 1 && (!root.compact || root.active-pane == 1);
+    private property <bool> show-detail: !root.compact || root.active-pane == 2;
+
+    callback choose(int, bool);
+    callback toggle-group(int);
+    callback all-groups(bool);
+    callback search-step(bool);
+    callback check-inputs();
+    callback refresh();
+    callback fields-changed();
+    callback change-kind(int);
+    callback add-child();
+    callback remove-child();
+    callback edit-part(int, int, string);
+    callback move-part(int, int);
+    callback choose-word-list();
+    callback preview-word-list();
+    callback word-list-encoding-selected();
+    callback apply();
+    callback clear();
+    callback dismiss();
+
+    public function focus-query() { search.focus(); }
+    public function focus-name-text() {
+        if root.compact { root.active-pane = 2; }
+        if root.has-text { match-field.focus(); }
+    }
+    changed query => { root.refresh(); }
+    changed overview-query => { root.refresh(); }
+    changed overview-kind => { root.refresh(); }
+    changed overview-logic => { root.refresh(); }
+    changed current-group => { root.refresh(); }
+    changed show-complete => { root.refresh(); }
+    changed match-text => { root.fields-changed(); }
+    changed whole-words => { root.fields-changed(); }
+    changed from-start => { root.fields-changed(); }
+    changed to-end => { root.fields-changed(); }
+    changed view-mode => {
+        if root.compact && root.active-pane != 2 {
+            if root.view-mode == 1 { root.active-pane = 0; }
+            if root.view-mode == 2 { root.active-pane = 1; }
+        }
+    }
+
+    FocusScope {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0px; y: 0px; width: root.width; height: root.height;
+            padding: 12px; spacing: 6px;
+            Text { text: "名称条件"; color: root.ink; font-weight: 700; font-size: 15px; }
+            Text {
+                text: (root.full-path ? "查找完整路径" : "查找文件名") + "。修改后点击应用；取消保留原查找条件。";
+                color: root.muted; overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 13px; spacing: 6px;
+                Text { text: "查找名称条件"; color: root.ink; font-weight: 650; vertical-alignment: center; }
+                search := LineEdit {
+                    accessible-label: "在名称条件中查找，不修改规则";
+                    height: 32px; horizontal-stretch: 1; enabled: !root.busy;
+                    accepted => { root.search-step(true); }
+                }
+                Button { text: "↑"; accessible-label: "上一处匹配"; width: 32px; enabled: root.hits > 0 && !root.busy; clicked => { root.search-step(false); } }
+                Button { text: "↓"; accessible-label: "下一处匹配"; width: 32px; enabled: root.hits > 0 && !root.busy; clicked => { root.search-step(true); } }
+            }
+            HorizontalLayout {
+                spacing: 6px; height: 33px;
+                CheckBox { text: "查看完整条件"; checked <=> root.show-complete; enabled: !root.busy; }
+                Button { text: "检查输入"; enabled: !root.busy; clicked => { root.check-inputs(); } }
+                Text {
+                    text: root.checked-summary == "" ? root.nodes + " 个条件" : root.checked-summary;
+                    color: root.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                }
+                Text { text: "视图"; color: root.muted; vertical-alignment: center; }
+                ComboBox { model: ["同时显示", "仅逻辑结构", "仅条件总览"]; current-index <=> root.view-mode; width: 112px; accessible-label: "视图"; }
+            }
+            if root.show-complete : TextEdit { text: root.complete-text; read-only: true; height: 50px; accessible-label: "完整条件"; }
+            if root.compact : HorizontalLayout {
+                spacing: 4px; height: 29px;
+                if root.view-mode != 2 : Button { text: "逻辑结构"; primary: root.active-pane == 0; clicked => { root.active-pane = 0; } }
+                if root.view-mode != 1 : Button { text: "条件总览"; primary: root.active-pane == 1; clicked => { root.active-pane = 1; } }
+                Button { text: "属性编辑"; primary: root.active-pane == 2; clicked => { root.active-pane = 2; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                padding-left: 4px; padding-right: 4px; spacing: 7px; vertical-stretch: 1;
+                if root.show-structure || root.show-overview : VerticalLayout {
+                    spacing: 7px; horizontal-stretch: 1;
+                    if root.show-structure : Rectangle {
+                        background: root.panel; border-width: 1px; border-color: root.line; border-radius: 4px;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            SectionTitle { caption: "逻辑结构"; ink: root.ink; background: root.band; }
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 6px; spacing: 5px; height: 32px;
+                                Text { text: root.groups + " 组"; color: root.muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                Button { text: "全部展开"; enabled: root.groups > 0 && !root.busy; clicked => { root.all-groups(true); } }
+                                Button { text: "折叠"; accessible-label: "全部折叠"; enabled: root.groups > 0 && !root.busy; clicked => { root.all-groups(false); } }
+                            }
+                            ScrollView {
+                                vertical-stretch: 1; accessible-role: groupbox; accessible-label: "逻辑结构";
+                                VerticalLayout {
+                                    for row in root.outline : Rectangle {
+                                        height: 31px;
+                                        background: row.key == root.selected-key ? root.selected-background : root.panel;
+                                        HorizontalLayout {
+                                            padding-left: 8px + min(row.depth, 7) * 12px; padding-right: 6px; spacing: 2px;
+                                            if row.group : Button {
+                                                width: 24px;
+                                                text: row.expanded ? "▾" : "▸";
+                                                accessible-label: (row.expanded ? "折叠 " : "展开 ") + row.path;
+                                                clicked => { root.toggle-group(row.key); }
+                                            }
+                                            if !row.group : Rectangle { width: 20px; }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                Button {
+                                                    width: parent.width; height: parent.height; enabled: !root.busy;
+                                                    accessible-label: row.path + " " + row.summary;
+                                                    clicked => { root.choose(row.key, root.compact); }
+                                                }
+                                                Text {
+                                                    x: 7px; width: parent.width - 14px; height: parent.height;
+                                                    text: row.badge + "   " + row.summary; color: root.ink;
+                                                    overflow: elide; vertical-alignment: center; accessible-role: none;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.show-overview : Rectangle {
+                        background: root.panel; border-width: 1px; border-color: root.line; border-radius: 4px; vertical-stretch: 1;
+                        VerticalLayout {
+                            SectionTitle { caption: "条件总览"; ink: root.ink; background: root.band; }
+                            HorizontalLayout {
+                                height: 34px; padding-left: 7px; padding-right: 7px; spacing: 7px;
+                                ComboBox { model: ["具体条件", "全部条件", "逻辑组"]; current-index <=> root.overview-kind; accessible-label: "总览范围"; width: 105px; }
+                                ComboBox { model: ["全部逻辑", "AND", "OR", "NOT"]; current-index <=> root.overview-logic; accessible-label: "逻辑关系"; width: 105px; }
+                                CheckBox { text: "当前组"; checked <=> root.current-group; enabled: root.in-group; }
+                                LineEdit { text <=> root.overview-query; accessible-label: "筛选条件总览"; horizontal-stretch: 1; }
+                            }
+                            Text { text: "  显示 " + root.overview.length + " 项"; color: root.muted; height: 21px; vertical-alignment: center; }
+                            HorizontalLayout {
+                                height: 28px; padding-left: 8px; spacing: 4px;
+                                Text { text: "条件 / 关键词"; min-width: 0px; horizontal-stretch: 26; font-weight: 650; color: root.ink; vertical-alignment: center; }
+                                Text { text: "匹配方式"; min-width: 0px; horizontal-stretch: 21; font-weight: 650; color: root.ink; vertical-alignment: center; }
+                                Text { text: "逻辑路径"; min-width: 0px; horizontal-stretch: 21; font-weight: 650; color: root.ink; vertical-alignment: center; }
+                                Text { text: "状态"; min-width: 0px; horizontal-stretch: 18; font-weight: 650; color: root.ink; vertical-alignment: center; }
+                                Text { text: "操作"; width: 62px; font-weight: 650; color: root.ink; vertical-alignment: center; }
+                            }
+                            Rectangle { height: 1px; background: root.line; }
+                            ScrollView {
+                                vertical-stretch: 1; accessible-role: groupbox; accessible-label: "条件总览";
+                                VerticalLayout {
+                                    for row in root.overview : Rectangle {
+                                        height: 30px; background: row.key == root.selected-key ? root.selected-background : root.panel;
+                                        HorizontalLayout {
+                                            padding-left: 8px; spacing: 4px;
+                                            Text { text: row.summary; min-width: 0px; horizontal-stretch: 26; overflow: elide; color: root.ink; vertical-alignment: center; }
+                                            Text { text: row.relation; min-width: 0px; horizontal-stretch: 21; overflow: elide; color: root.ink; vertical-alignment: center; }
+                                            Text { text: row.path; min-width: 0px; horizontal-stretch: 21; overflow: elide; color: root.ink; vertical-alignment: center; }
+                                            Text { text: row.status; min-width: 0px; horizontal-stretch: 18; overflow: elide; color: root.muted; vertical-alignment: center; }
+                                            Button {
+                                                text: "定位"; width: 58px; enabled: !root.busy;
+                                                accessible-description: row.summary;
+                                                clicked => { root.choose(row.key, true); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: root.show-detail;
+                    width: !root.show-detail ? 0px : root.compact ? root.width - 32px : 340px;
+                    horizontal-stretch: root.compact && root.show-detail ? 1 : 0;
+                    background: root.panel; border-width: 1px; border-color: root.line; border-radius: 4px;
+                    VerticalLayout {
+                        SectionTitle { caption: "属性编辑"; ink: root.ink; background: root.band; }
+                        detail-scroll := ScrollView {
+                            vertical-stretch: 1; accessible-role: groupbox; accessible-label: "属性编辑";
+                            VerticalLayout {
+                                padding: 11px; spacing: 7px;
+                                HorizontalLayout {
+                                    height: root.can-remove ? 32px : 16px; spacing: 4px;
+                                    Text { text: root.scope-label; horizontal-stretch: 1; overflow: elide; color: root.ink;
+                                        font-weight: 650; vertical-alignment: center; }
+                                    if root.can-remove : HorizontalLayout {
+                                        spacing: 4px; alignment: end;
+                                        Button { text: "↑"; width: 32px; accessible-label: "上移此条件"; enabled: root.can-move-up && !root.busy;
+                                            Tooltip { text: @markdown("上移条件"); }
+                                            clicked => { root.move-child(-1); if !root.can-move-up { relation.focus(); } else { self.focus(); } } }
+                                        Button { text: "↓"; width: 32px; accessible-label: "下移此条件"; enabled: root.can-move-down && !root.busy;
+                                            Tooltip { text: @markdown("下移条件"); }
+                                            clicked => { root.move-child(1); if !root.can-move-down { relation.focus(); } else { self.focus(); } } }
+                                        Button { text: "移除"; accessible-label: "移除条件"; enabled: !root.busy;
+                                            clicked => { root.remove-child(); relation.focus(); } }
+                                    }
+                                }
+                                Text { text: "所属路径：" + root.logic-path; color: root.muted; font-size: 12px; height: 15px; vertical-alignment: center; }
+                                Rectangle { height: 1px; background: root.line; }
+                                Text { text: "匹配方式"; color: root.ink; font-weight: 650; height: 17px; vertical-alignment: center; }
+                                relation := ComboBox {
+                                    accessible-label: "名称条件关系"; current-index: root.kind; height: 32px; enabled: !root.busy;
+                                    model: ["包含", "开头", "结尾", "相同", "名称样式", "无扩展名", "同时满足", "满足其中之一", "不满足", "本地词表"];
+                                    selected => { root.change-kind(self.current-index); }
+                                }
+                                Text { visible: root.has-text; height: root.has-text ? 19px : 0px; text: "匹配文字"; color: root.ink; font-weight: 650; vertical-alignment: center; }
+                                match-field := LineEdit {
+                                    visible: root.has-text; height: root.has-text ? 32px : 0px; text <=> root.match-text;
+                                    accessible-label: "名称文字"; enabled: root.has-text && !root.busy;
+                                }
+                                if root.kind == 4 : HorizontalLayout {
+                                    spacing: 8px;
+                                    CheckBox { text: "从开头"; checked <=> root.from-start; }
+                                    CheckBox { text: "到结尾"; checked <=> root.to-end; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                if root.kind == 4 : VerticalLayout {
+                                    for part[index] in root.parts : HorizontalLayout {
+                                        spacing: 2px;
+                                        ComboBox {
+                                            model: part.kind < 3 ? ["文字", "任意长度", "一个字符"] :
+                                                ["文字", "任意长度", "一个字符", "一个字符位置", "词语开头", "词语结尾"];
+                                            width: 110px; current-index: part.kind; accessible-label: "样式片段种类";
+                                            selected => { root.edit-part(index, self.current-index, ""); }
+                                        }
+                                        if part.kind == 0 : LineEdit {
+                                            text: part.text; min-width: 100px; preferred-width: 100px; horizontal-stretch: 1; accessible-label: "样式文字片段";
+                                            edited => { root.edit-part(index, -1, self.text); }
+                                        }
+                                        if part.kind != 0 : Rectangle { horizontal-stretch: 1; }
+                                        Button { text: "↑"; width: 24px; enabled: index > 0; accessible-label: "上移此片段"; clicked => { root.move-part(index, -1); } }
+                                        Button { text: "↓"; width: 24px; enabled: index + 1 < root.parts.length; accessible-label: "下移此片段"; clicked => { root.move-part(index, 1); } }
+                                        Button { text: "移除"; width: 40px; accessible-label: "移除片段"; clicked => { root.move-part(index, 0); } }
+                                    }
+                                    Button { text: "添加片段"; enabled: root.parts.length < 64; clicked => { root.move-part(root.parts.length, 0); } }
+                                }
+                                if root.has-text || root.kind == 4 : CheckBox { text: "完整词语"; checked <=> root.whole-words; }
+                                if root.kind == 6 || root.kind == 7 : Button { text: "添加条件"; enabled: !root.busy; clicked => { root.add-child(); } }
+                                if root.kind == 9 : VerticalLayout {
+                                    Text { text: "本地词表"; color: root.ink; font-weight: 650; }
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        Button { text: "选择词表…"; enabled: !root.busy; clicked => { root.choose-word-list(); } }
+                                        ComboBox {
+                                            accessible-label: "词表文字格式"; current-index <=> root.word-list-encoding;
+                                            preferred-width: 150px; horizontal-stretch: 1;
+                                            enabled: !root.busy || root.word-list-path != "";
+                                            selected => { root.word-list-encoding-selected(); }
+                                            model: ["自动识别", "UTF-8", "Unicode（小端）", "Unicode（大端）", "UTF-32（小端）", "UTF-32（大端）", "中文编码"];
+                                        }
+                                        Button { text: "预览"; enabled: root.word-list-path != "" && !root.busy; clicked => { root.preview-word-list(); } }
+                                    }
+                                    Text { text: root.word-list-status; color: root.muted; wrap: word-wrap; }
+                                    CheckBox { text: "匹配完整名称"; checked <=> root.word-list-whole; }
+                                    if root.word-list-has-preview : HorizontalLayout {
+                                        height: 28px;
+                                        Button { text: "查看前几行"; checkable: true; checked <=> root.word-list-sample-open; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    if root.word-list-has-preview && root.word-list-sample-open : TextEdit {
+                                        height: 110px; text: root.word-list-sample; read-only: true; accessible-label: "词表前几行";
+                                    }
+                                }
+                                Rectangle { vertical-stretch: 1; min-height: 0px; }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.error != "" : Text { text: root.error; color: root.dark ? #ffc2bd : #a51c19; wrap: word-wrap; accessible-label: root.error; }
+            Rectangle { height: 1px; background: root.line; }
+            HorizontalLayout {
+                padding-top: 3px; padding-bottom: 2px; spacing: 6px; height: 37px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "清除名称条件"; width: 106px; height: 32px; enabled: !root.busy; clicked => { root.clear(); } }
+                Button { text: "取消"; width: 76px; height: 32px; clicked => { root.dismiss(); } }
+                Button { text: "应用"; width: 76px; height: 32px; primary: true; enabled: !root.busy; clicked => { root.apply(); } }
+            }
+        }
+    }
+}

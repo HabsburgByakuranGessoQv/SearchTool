@@ -1,0 +1,800 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { TypeChoice } from "../search/type-choice.slint";
+import { IndexPanelAction } from "../index/input-index.slint";
+
+component SettingsCheckBox inherits Rectangle {
+    in property <string> caption;
+    in property <string> help;
+    in property <bool> enabled: true;
+    in-out property <bool> checked <=> toggle.checked;
+    callback toggled();
+    forward-focus: toggle;
+
+    toggle := CheckBox {
+        width: parent.width; height: parent.height;
+        enabled: root.enabled;
+        accessible-label: root.caption; accessible-description: root.help;
+        toggled => { root.toggled(); }
+    }
+
+    // Keep the widget's toggle, focus and hit target while aligning the label to the settings baseline.
+    Text {
+        x: 30px; y: -2px; width: max(0px, parent.width - self.x); height: parent.height;
+        text: root.caption; vertical-alignment: center; accessible-role: none;
+        color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.368627);
+        animate color { duration: 200ms; }
+    }
+
+    if root.help != "" : Tooltip { Text { text: root.help; } }
+}
+
+export enum ReminderSetting { completion, first-match, sound }
+
+export component SettingsWindow inherits Window {
+    title: "设置";
+    // Slint sizes the client area. The Windows frame completes the original 620×500 window.
+    preferred-width: 604px; preferred-height: 461px;
+    min-width: 344px; min-height: 221px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in-out property <int> appearance-mode;
+    in property <string> appearance-status;
+    in property <[int]> explorer-states: [-1,-1,-1];
+    in property <string> explorer-message;
+    callback explorer-setting(int, bool);
+    in property <bool> startup-available;
+    in-out property <bool> startup-checked;
+    in-out property <bool> completion-reminder;
+    in-out property <bool> first-match-reminder;
+    in-out property <bool> reminder-sound;
+    in property <bool> wake-available;
+    in-out property <bool> wake-checked;
+    in property <bool> wake-confirmed;
+    in property <bool> wake-pending;
+    in property <bool> wake-retry-visible;
+    in property <string> wake-hint;
+    in property <string> wake-load-error;
+    in property <bool> types-enabled;
+    in property <bool> index-enabled;
+    in property <bool> mcp-available;
+    in property <bool> data-profiles-enabled;
+    in-out property <string> common-exclusion-draft;
+    in-out property <string> common-exclusion-saved;
+    in-out property <string> common-exclusion-literals;
+    in-out property <string> common-exclusion-error;
+    in-out property <int> preview-style-font;
+    in-out property <int> preview-style-size: 3;
+    in-out property <bool> preview-style-rule-marks: true;
+    in-out property <bool> preview-style-find-marks: true;
+    in property <bool> preview-style-saving;
+    in property <string> preview-style-status;
+    in property <string> preview-style-load-error;
+    in property <string> common-exclusion-load-error;
+    in property <bool> common-exclusion-pending;
+    in property <bool> common-exclusion-saving;
+    out property <bool> common-exclusion-dirty: root.common-exclusion-draft != root.common-exclusion-saved;
+    callback remember-appearance-mode(int);
+    callback remember-reminder(ReminderSetting, bool);
+    callback remember-startup(bool);
+    callback initialize-wake-shortcut();
+    callback remember-wake-shortcut(bool);
+    callback finish-wake-save(bool);
+    callback retry-wake-shortcut();
+    callback stop-wake-shortcut();
+    callback open-file-type-groups();
+    callback open-public-filters();
+    callback open-match-context();
+    callback open-external-editor();
+    in property <bool> external-editor-loading;
+    private property <int> external-editor-focus-request;
+    public function focus-external-editor() { root.external-editor-focus-request += 1; }
+    callback apply-preview-style(int, int, bool, bool);
+    callback pick-common-exclusions();
+    callback stage-common-exclusions([string]);
+    callback save-common-exclusions();
+    callback open-index();
+    callback cache-action(int, bool);
+    in property <bool> recoverable;
+    callback recover-preferences();
+    in-out property <bool> cache-expanded;
+    in-out property <bool> cache-enabled;
+    in-out property <bool> cache-persistent;
+    in property <bool> cache-busy;
+    in property <bool> cache-can-apply;
+    in property <bool> cache-can-save;
+    in property <bool> cache-can-persist;
+    in property <bool> cache-can-clear;
+    in property <string> cache-status;
+    in property <string> cache-disk-status;
+    callback open-data-folder();
+    callback open-mcp();
+    callback open-data-location();
+    callback open-about();
+    callback dismiss();
+
+    private property <[string]> categories: ["常规", "查找", "预览", "文件操作", "高级"];
+    private property <int> category: 0;
+    private property <bool> common-exclusion-expanded: false;
+    private property <int> common-exclusion-focus-request;
+    private property <int> match-context-focus-request;
+    private property <bool> preview-style-expanded;
+    private property <[string]> preview-style-sizes: ["10", "11", "12", "13", "14", "15", "16",
+        "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
+        "31", "32", "33", "34", "35", "36"];
+    private property <color> palette-background: Palette.background;
+    private property <bool> dark: Palette.color-scheme == ColorScheme.dark ||
+        (Palette.color-scheme == ColorScheme.unknown && root.palette-background.to-oklch().lightness < 0.5);
+    private property <color> ink: dark ? #e5edf6 : #18212f;
+    private property <color> surface: dark ? #212631 : #ffffff;
+    private property <color> line: dark ? #465269 : #d5dee9;
+    private property <color> band: dark ? #252d3a : #eaf0f7;
+    private property <color> selection: dark ? #304561 : #99c9ef;
+    background: dark ? #181b21 : #f4f6f8;
+
+    changed appearance-mode => {
+        Palette.color-scheme = root.appearance-mode == 1 ? ColorScheme.light :
+            root.appearance-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    public function initialize() {
+        root.cache-expanded = false;
+        root.category = 0;
+        root.common-exclusion-expanded = false;
+        root.preview-style-expanded = false;
+        content-scroll.content-y = 0px;
+        category-list.ensure-row-visible(0, ScrollBehavior.instant);
+        category-keys.focus();
+    }
+    public function focus-public-filters() { public-filters.focus(); }
+    public function focus-file-types() { file-types.focus(); }
+    public function focus-match-context() { root.match-context-focus-request += 1; }
+    public function focus-index() { body-index.focus(); }
+    public function focus-mcp() { mcp-access.focus(); }
+    public function focus-common-exclusion-picker() { root.common-exclusion-focus-request += 1; }
+    public function show-common-exclusions() {
+        root.select-category(1);
+        root.common-exclusion-expanded = true;
+    }
+
+    function select-category(index: int) {
+        if root.category != index {
+            root.category = index;
+            if index == 3 { root.explorer-setting(-1, false); }
+            content-scroll.content-y = 0px;
+            category-list.ensure-row-visible(index, ScrollBehavior.instant);
+        }
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            spacing: 0px;
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px;
+                padding-top: 12px; padding-bottom: 8px;
+                spacing: 8px; vertical-stretch: 1;
+
+                Rectangle {
+                    width: 104px; background: root.surface; border-width: 1px; border-color: root.line;
+                    accessible-role: list; accessible-label: "设置分类";
+                    forward-focus: category-keys;
+                    category-keys := FocusScope {
+                        key-pressed(event) => {
+                            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                                root.select-category(clamp(root.category + (event.text == Key.UpArrow ? -1 : 1), 0, root.categories.length - 1));
+                                return accept;
+                            }
+                            if event.text == Key.Home || event.text == Key.End {
+                                root.select-category(event.text == Key.Home ? 0 : root.categories.length - 1);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        category-list := ListView {
+                            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                            horizontal-scrollbar-policy: always-off;
+                            for name[index] in root.categories : Rectangle {
+                                height: 32px;
+                                background: root.category == index ? root.selection : (pick.has-hover ? root.band : transparent);
+                                border-width: category-keys.has-focus && root.category == index ? 1px : 0px;
+                                border-color: root.dark ? #83b9ff : #4f7299;
+                                accessible-role: list-item; accessible-label: name;
+                                accessible-item-index: index; accessible-item-count: root.categories.length;
+                                accessible-item-selectable: true; accessible-item-selected: root.category == index;
+                                accessible-action-default => { root.select-category(index); category-keys.focus(); }
+                                Text {
+                                    x: 8px; height: parent.height; text: name; color: root.ink;
+                                    vertical-alignment: center; accessible-role: none;
+                                }
+                                pick := TouchArea { clicked => { root.select-category(index); category-keys.focus(); } }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1; background: root.surface; border-width: 1px; border-color: root.line;
+                    VerticalLayout {
+                        padding: 1px;
+                        Rectangle {
+                            height: 32px; background: root.band;
+                            Rectangle { y: parent.height - 1px; height: 1px; background: root.line; }
+                            Text {
+                                x: 10px; height: parent.height;
+                                text: root.categories[root.category]; color: root.ink;
+                                font-size: 15px; font-weight: 600; vertical-alignment: center;
+                            }
+                        }
+                        content-scroll := ScrollView {
+                            vertical-stretch: 1; min-height: 0px;
+                            horizontal-scrollbar-policy: always-off;
+                            content-width: self.visible-width; content-height: fields.preferred-height;
+                            accessible-role: groupbox; accessible-label: root.categories[root.category] + "设置";
+                            fields := VerticalLayout {
+                                width: content-scroll.visible-width;
+                                padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 8px;
+                                spacing: 8px; alignment: start;
+                                if root.category == 2 : Rectangle {
+                                    height: 42px;
+                                    Button {
+                                        x: 0px; y: 6px; width: 130px; height: 32px;
+                                        text: "匹配前后文行数…";
+                                        private property <int> focus-request: root.match-context-focus-request;
+                                        changed focus-request => { self.focus(); }
+                                        clicked => { root.open-match-context(); }
+                                    }
+                                }
+                                if root.category == 2 : VerticalLayout {
+                                    IndexPanelAction {
+                                        height: 41px;
+                                        caption: "文字显示"; left-aligned: true;
+                                        ink: root.ink; panel: root.surface; line: root.line; highlight: root.selection;
+                                        accessible-expandable: true;
+                                        accessible-expanded: root.preview-style-expanded;
+                                        clicked => { root.preview-style-expanded = !root.preview-style-expanded; }
+                                        accessible-action-expand => { root.preview-style-expanded = !root.preview-style-expanded; }
+                                        Path {
+                                            x: parent.width - 23px; y: (parent.height - self.height) / 2;
+                                            width: 12px; height: 7px;
+                                            commands: root.preview-style-expanded ? "M 1 6 L 6 1 L 11 6" : "M 1 1 L 6 6 L 11 1";
+                                            stroke: root.ink; stroke-width: 1px;
+                                        }
+                                    }
+                                    if root.preview-style-expanded : Rectangle {
+                                        height: 313px + preview-style-result.preferred-height;
+                                        Rectangle {
+                                            x: 12px; y: 11px; width: parent.width - 24px; height: parent.height - 13px;
+                                            border-width: 1px; border-color: root.line; border-radius: 4px;
+                                            accessible-role: groupbox; accessible-label: "预览文字";
+                                            Text {
+                                                x: 8px; y: 6px; height: 19px;
+                                                text: "预览文字"; color: root.ink; font-size: 14px; font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                x: 8px; y: 27px; width: parent.width - 16px; height: 19px;
+                                                text: "应用于主窗和独立文字查看；不改变扫描、原文或计数。";
+                                                color: root.ink; vertical-alignment: center; overflow: elide;
+                                            }
+                                            Text {
+                                                x: 8px; y: 47px; height: 19px;
+                                                text: "字体"; color: root.ink; font-size: 14px; font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            TypeChoice {
+                                                x: 12px; y: 72px; width: parent.width - 24px; height: 32px;
+                                                label: "预览文字字体";
+                                                choices: ["等宽（Consolas／微软雅黑）", "界面字体（微软雅黑／Segoe UI）", "衬线（宋体／Times New Roman）"];
+                                                current-index <=> root.preview-style-font;
+                                                enabled: !root.preview-style-saving;
+                                                ink: root.ink; panel: root.surface; line: root.line; highlight: root.selection;
+                                            }
+                                            Text {
+                                                x: 8px; y: 107px; height: 19px;
+                                                text: "字号"; color: root.ink; font-size: 14px; font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            TypeChoice {
+                                                x: 12px; y: 132px; width: parent.width - 24px; height: 32px;
+                                                label: "预览文字字号"; choices: root.preview-style-sizes;
+                                                current-index <=> root.preview-style-size;
+                                                enabled: !root.preview-style-saving;
+                                                ink: root.ink; panel: root.surface; line: root.line; highlight: root.selection;
+                                            }
+                                            SettingsCheckBox {
+                                                x: 17px; y: 173px; width: min(173px, parent.width - 24px); height: 32px;
+                                                caption: "显示规则标记（下实线）";
+                                                checked <=> root.preview-style-rule-marks;
+                                                enabled: !root.preview-style-saving;
+                                            }
+                                            SettingsCheckBox {
+                                                x: 17px; y: 217px; width: min(212px, parent.width - 24px); height: 32px;
+                                                caption: "显示文件内查找标记（上虚线）";
+                                                checked <=> root.preview-style-find-marks;
+                                                enabled: !root.preview-style-saving;
+                                            }
+                                            Button {
+                                                x: 12px; y: 258px; width: 145px; height: 32px;
+                                                text: "应用并保存文字显示"; primary: true;
+                                                enabled: !root.preview-style-saving;
+                                                clicked => { root.apply-preview-style(root.preview-style-font, root.preview-style-size + 10,
+                                                    root.preview-style-rule-marks, root.preview-style-find-marks); }
+                                            }
+                                            preview-style-result := Text {
+                                                x: 12px; y: 297px; width: parent.width - 24px;
+                                                text: root.preview-style-status; color: root.ink; wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.category == 0 : Text {
+                                    text: "常规开关和主题修改后自动保存。子窗口请按该窗口的提示保存。";
+                                    color: root.ink; wrap: word-wrap;
+                                }
+                                if root.category == 0 : VerticalLayout {
+                                    spacing: 3px;
+                                    Text { text: "外观"; font-weight: 600; color: root.ink; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        TypeChoice {
+                                            width: 132px; height: 32px; label: "应用主题";
+                                            choices: ["跟随系统", "浅色", "深色"];
+                                            current-index <=> root.appearance-mode;
+                                            enabled: true; ink: root.ink; panel: root.surface; line: root.line;
+                                            highlight: root.selection;
+                                            selected => { root.remember-appearance-mode(self.current-index); }
+                                        }
+                                    }
+                                }
+                                if root.category == 0 : VerticalLayout {
+                                    padding-left: 8px; padding-top: 12px; spacing: 12px;
+                                    SettingsCheckBox {
+                                        width: min(120px, parent.width - 8px); height: 32px;
+                                        cross-axis-self-alignment: start;
+                                        caption: "开机启动";
+                                        help: "登录后在托盘运行";
+                                        enabled: root.startup-available;
+                                        checked <=> root.startup-checked;
+                                        toggled => { root.remember-startup(self.checked); }
+                                    }
+                                    SettingsCheckBox {
+                                        width: min(121px, parent.width - 8px); height: 32px;
+                                        cross-axis-self-alignment: start;
+                                        caption: "后台完成时提醒";
+                                        checked <=> root.completion-reminder;
+                                        toggled => { root.remember-reminder(ReminderSetting.completion, self.checked); }
+                                    }
+                                    SettingsCheckBox {
+                                        width: min(173px, parent.width - 8px); height: 32px;
+                                        cross-axis-self-alignment: start;
+                                        caption: "后台首次找到结果时提醒";
+                                        checked <=> root.first-match-reminder;
+                                        toggled => { root.remember-reminder(ReminderSetting.first-match, self.checked); }
+                                    }
+                                    SettingsCheckBox {
+                                        width: min(160px, parent.width - 8px); height: 32px;
+                                        cross-axis-self-alignment: start;
+                                        caption: "提醒时播放系统提示音";
+                                        checked <=> root.reminder-sound;
+                                        toggled => { root.remember-reminder(ReminderSetting.sound, self.checked); }
+                                    }
+                                    VerticalLayout {
+                                        alignment: start;
+                                        SettingsCheckBox {
+                                            width: 168px; height: 32px;
+                                            cross-axis-self-alignment: start;
+                                            caption: "用 Ctrl+Alt+F 打开窗口";
+                                            enabled: root.wake-available && !root.wake-pending;
+                                            checked <=> root.wake-checked;
+                                            toggled => { root.remember-wake-shortcut(self.checked); }
+                                        }
+                                        if root.wake-retry-visible : Rectangle {
+                                            height: wake-warning.height + 13px;
+                                            wake-warning := Rectangle {
+                                                x: -5px; y: 6px;
+                                                width: max(0px, content-scroll.width - 26px);
+                                                height: max(17px, wake-warning-text.preferred-height);
+                                                accessible-role: text; accessible-label: root.wake-hint;
+                                                accessible-live-region: polite;
+                                                wake-warning-text := Text {
+                                                    y: -1px; width: parent.width; height: parent.height;
+                                                    text: root.wake-hint; wrap: word-wrap; vertical-alignment: center;
+                                                    color: root.dark ? #ffd37b : #775810; accessible-role: none;
+                                                }
+                                            }
+                                        }
+                                        if root.wake-retry-visible : Rectangle {
+                                            height: 35px;
+                                            Button {
+                                                x: -5px; y: 0px; width: 93px; height: 32px;
+                                                text: "重试快捷键";
+                                                enabled: root.wake-available && !root.wake-pending;
+                                                clicked => { root.retry-wake-shortcut(); }
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.category == 1 : VerticalLayout {
+                                    alignment: start; padding-top: 4px; spacing: 4px;
+                                    Rectangle {
+                                        height: 41px; border-width: 1px; border-color: root.line; border-radius: 4px;
+                                        accessible-role: groupbox; accessible-label: "公共不查位置";
+                                        accessible-expandable: true;
+                                        accessible-expanded: root.common-exclusion-expanded;
+                                        accessible-action-expand => { root.common-exclusion-expanded = !root.common-exclusion-expanded; }
+                                        IndexPanelAction {
+                                            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                                            caption: "公共不查位置"; left-aligned: true;
+                                            ink: root.ink; panel: root.band; line: root.line; highlight: root.selection;
+                                            clicked => { root.common-exclusion-expanded = !root.common-exclusion-expanded; }
+                                            Path {
+                                                x: parent.width - 23px; y: (parent.height - 6px) / 2;
+                                                width: 10px; height: 6px;
+                                                commands: root.common-exclusion-expanded ? "M 0 5 L 5 0 L 10 5" : "M 0 0 L 5 5 L 10 0";
+                                                stroke: root.ink; stroke-width: 1px;
+                                            }
+                                        }
+                                    }
+                                    if root.common-exclusion-expanded : VerticalLayout {
+                                        spacing: 4px;
+                                        Text {
+                                            text: "开始新扫描时，同时跳过这些位置。每行一个。"; color: root.ink; wrap: word-wrap;
+                                        }
+                                        TextEdit {
+                                            height: 110px; wrap: no-wrap;
+                                            text <=> root.common-exclusion-draft;
+                                            accessible-label: "公共不查位置，每行一个";
+                                            read-only: root.common-exclusion-pending;
+                                            edited(value) => { root.common-exclusion-error = ""; }
+                                        }
+                                        HorizontalLayout {
+                                            alignment: start; spacing: 5px;
+                                            Button {
+                                                private property <int> focus-request: root.common-exclusion-focus-request;
+                                                changed focus-request => { self.focus(); }
+                                                text: "添加文件夹…"; enabled: !root.common-exclusion-pending;
+                                                clicked => { root.pick-common-exclusions(); }
+                                            }
+                                            Button {
+                                                text: "保存";
+                                                enabled: !root.common-exclusion-pending &&
+                                                    (root.common-exclusion-dirty || root.common-exclusion-load-error != "");
+                                                clicked => { root.save-common-exclusions(); }
+                                            }
+                                            Button {
+                                                text: "还原"; enabled: !root.common-exclusion-pending && root.common-exclusion-dirty;
+                                                clicked => {
+                                                    root.common-exclusion-draft = root.common-exclusion-saved;
+                                                    root.common-exclusion-literals = root.common-exclusion-saved;
+                                                    root.common-exclusion-error = "";
+                                                }
+                                            }
+                                        }
+                                        if root.common-exclusion-pending || root.common-exclusion-dirty ||
+                                                root.common-exclusion-error != "" || root.common-exclusion-load-error != "" : Text {
+                                            text: root.common-exclusion-pending ?
+                                                (root.common-exclusion-saving ? "正在保存…" : "正在读取位置…") :
+                                                root.common-exclusion-error != "" ? root.common-exclusion-error :
+                                                root.common-exclusion-dirty ? "尚未保存" : root.common-exclusion-load-error;
+                                            color: root.ink; wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start; visible: root.category == 1;
+                                    height: root.category == 1 ? 32px : 0px;
+                                    public-filters := Button {
+                                        text: "公共位置过滤组…"; width: 130px; enabled: root.category == 1;
+                                        clicked => { root.open-public-filters(); }
+                                    }
+                                }
+                                // Existing actions remain available while their settings pages are being ported.
+                                HorizontalLayout {
+                                    alignment: start; visible: root.category == 1;
+                                    height: root.category == 1 ? self.preferred-height : 0px;
+                                    file-types := Button {
+                                        text: "自定义文件类型组…"; width: 143px; height: 32px;
+                                        enabled: root.types-enabled && root.category == 1;
+                                        clicked => { root.open-file-type-groups(); }
+                                    }
+                                }
+                                if root.category == 3 : VerticalLayout {
+                                    alignment: start; padding-top: 4px; spacing: 4px;
+                                    for entry-label[i] in ["在文件夹右键菜单中显示", "在文件右键菜单中显示", "在会话文件右键菜单中显示"] : SettingsCheckBox {
+                                        width: min(204px, parent.width - 8px); height: 32px;
+                                        cross-axis-self-alignment: start;
+                                        caption: entry-label;
+                                        help: i == 2 ? "右键会话文件，选择“用 SearchTool 打开会话”。不会更改 Windows 默认打开方式。" :
+                                            (i == 1 ? "右键文件" : "右键文件夹、盘符或文件夹空白处") + "，选择“用 SearchTool 查找”。Windows 11 中可在“显示更多选项”内找到。";
+                                        enabled: root.explorer-states[i] >= 0;
+                                        checked: root.explorer-states[i] > 0;
+                                        toggled => {
+                                            root.explorer-setting(i, self.checked);
+                                            self.checked = root.explorer-states[i] > 0;
+                                        }
+                                    }
+                                    if root.explorer-message != "" : Text { text: root.explorer-message; color: root.ink; wrap: word-wrap; }
+                                }
+                                if root.category == 3 : HorizontalLayout {
+                                    alignment: start;
+                                    Button {
+                                        text: "外部编辑器…"; enabled: !root.external-editor-loading;
+                                        private property <int> focus-request: root.external-editor-focus-request;
+                                        changed focus-request => { self.focus(); }
+                                        clicked => { root.open-external-editor(); }
+                                    }
+                                }
+                                if root.category == 4 : HorizontalLayout {
+                                    alignment: start;
+                                    Button { text: "打开数据目录"; clicked => { root.open-data-folder(); } }
+                                }
+                                if root.category == 4 : VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        Button { text: (root.cache-expanded ? "▼ " : "▶ ") + "文档解析缓存";
+                                            clicked => {
+                                                root.cache-expanded = !root.cache-expanded;
+                                                if root.cache-expanded && !root.cache-busy { root.cache-action(0, false); }
+                                            }
+                                        }
+                                    }
+                                    if root.cache-expanded : VerticalLayout {
+                                        padding: 4px; spacing: 4px;
+                                        Text { text: "解析文字默认只保存在内存中。启用跨重启保留后，软件会用当前 Windows 用户加密保存，写入时逐步清理过期记录。停用会保留已有记录。“清空”只清理解析文字，历史任务和读取组件会保留。"; color: root.ink; wrap: word-wrap; }
+                                        SettingsCheckBox { height: 30px; caption: "复用已解析的文档文字"; checked <=> root.cache-enabled;
+                                            enabled: root.cache-can-save && !root.cache-busy; toggled => { root.cache-action(1,self.checked); } }
+                                        Text { text: root.cache-status; color: root.ink; wrap: word-wrap; accessible-live-region: polite; }
+                                        SettingsCheckBox { height: 30px; caption: "跨重启保留（本机加密）"; checked <=> root.cache-persistent;
+                                            enabled: root.cache-can-persist && !root.cache-busy; toggled => { root.cache-action(2,self.checked); } }
+                                        Text { text: root.cache-disk-status; color: root.ink; wrap: word-wrap; accessible-live-region: polite; }
+                                        HorizontalLayout {
+                                            alignment: start; spacing: 4px;
+                                            Button { text: "刷新状态"; enabled: !root.cache-busy; clicked => { root.cache-action(0,false); } }
+                                            Button { text: "应用已保存开关"; enabled: !root.cache-busy && root.cache-can-apply; clicked => { root.cache-action(3,false); } }
+                                            Button { text: "清空解析缓存"; enabled: !root.cache-busy && root.cache-can-clear; clicked => { root.cache-action(4,false); } }
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start; visible: root.category == 4;
+                                    height: root.category == 4 ? self.preferred-height : 0px;
+                                    body-index := Button {
+                                        text: "本机正文索引…"; enabled: root.index-enabled && root.category == 4;
+                                        clicked => { root.open-index(); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start; visible: root.category == 4 && root.mcp-available;
+                                    height: self.visible ? self.preferred-height : 0px;
+                                    mcp-access := Button { text: "本机工具接入…"; enabled: root.index-enabled && root.category == 4; clicked => { root.open-mcp(); } }
+                                }
+                                if root.category == 4 && root.data-profiles-enabled : HorizontalLayout {
+                                    alignment: start;
+                                    Button { text: "数据位置"; clicked => { root.open-data-location(); } }
+                                }
+                                if root.category == 4 : HorizontalLayout {
+                                    alignment: start;
+                                    Button { text: "关于"; clicked => { root.open-about(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: root.line; }
+            VerticalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
+                spacing: 4px; vertical-stretch: 0;
+                if root.appearance-status != "" : feedback-scroll := ScrollView {
+                    height: min(72px, notice.preferred-height);
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width; content-height: notice.preferred-height;
+                    notice := Text {
+                        width: feedback-scroll.visible-width; text: root.appearance-status; wrap: word-wrap;
+                        color: root.dark ? #ffa79c : #9d201d;
+                        accessible-role: text; accessible-live-region: polite;
+                    }
+                }
+                if root.recoverable: HorizontalLayout {
+                    alignment: start;
+                    Button { text: "恢复默认设置"; enabled: !root.cache-busy && !root.preview-style-saving;
+                        accessible-description: "保留原设置或已有备份后恢复默认设置。";
+                        clicked => { root.recover-preferences(); } }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Button { text: "关闭"; width: 76px; height: 32px; clicked => { root.dismiss(); } }
+                }
+            }
+        }
+    }
+}
+
+export component MatchContextWindow inherits Window {
+    title: "匹配前后文";
+    preferred-width: 364px; preferred-height: 311px;
+    min-width: 304px; min-height: 221px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in-out property <bool> context-enabled: true;
+    in-out property <string> before-lines;
+    in-out property <string> after-lines;
+    in property <string> feedback;
+    in property <bool> saving;
+    callback save();
+    callback dismiss();
+
+    private property <bool> dark: Palette.color-scheme == ColorScheme.dark ||
+        (Palette.color-scheme == ColorScheme.unknown && Palette.background.to-oklch().lightness < 0.5);
+    private property <color> ink: root.dark ? #e5edf6 : #18212f;
+    background: root.dark ? #181b21 : #f4f6f8;
+
+    public function focus-first() { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { if !root.saving { root.dismiss(); } return accept; }
+            if event.text == Key.Return { if !root.saving { root.save(); } return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding-left: 12px; padding-right: 12px; padding-top: 12px; padding-bottom: 12px;
+            spacing: 0px;
+            Text { height: 19px; text: "匹配前后文"; color: root.ink; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { height: 4px; }
+            Text {
+                min-height: 15px; vertical-stretch: 0;
+                text: "设置仅对之后的新查找生效。每项可填 0 至 100 行。";
+                color: root.dark ? #aebdd0 : #40536c; font-size: 12px; wrap: word-wrap;
+            }
+            Rectangle { height: 11px; }
+            fields := ScrollView {
+                vertical-stretch: 1; min-height: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: 168px;
+                Rectangle {
+                    width: fields.visible-width; height: 168px;
+                    SettingsCheckBox {
+                        x: 0px; y: 6px; width: 121px; height: 32px;
+                        caption: "启用命中前后文"; checked <=> root.context-enabled; enabled: !root.saving;
+                    }
+                    Text { x: 0px; y: 44px; width: parent.width; height: 18px; text: "命中前行数"; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    LineEdit {
+                        x: 0px; y: 70px; width: parent.width; height: 32px;
+                        accessible-label: "命中前行数"; text <=> root.before-lines; enabled: !root.saving;
+                        accepted => { if !root.saving { root.save(); } }
+                    }
+                    Text { x: 0px; y: 110px; width: parent.width; height: 18px; text: "命中后行数"; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    LineEdit {
+                        x: 0px; y: 136px; width: parent.width; height: 32px;
+                        accessible-label: "命中后行数"; text <=> root.after-lines; enabled: !root.saving;
+                        accepted => { if !root.saving { root.save(); } }
+                    }
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle { height: 1px; background: root.dark ? #465269 : #d5dee9; }
+            Rectangle { height: 6px; }
+            if root.feedback != "" : feedback-scroll := ScrollView {
+                height: min(64px, max(17px, error.preferred-height));
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: max(17px, error.preferred-height);
+                error := Text {
+                    width: feedback-scroll.visible-width; text: root.feedback; wrap: word-wrap;
+                    color: root.dark ? #ffa79c : #9d201d; accessible-live-region: polite;
+                }
+            }
+            Rectangle { height: 3px; }
+            HorizontalLayout {
+                padding-right: 3px; spacing: 6px; alignment: end;
+                Button { width: 76px; height: 32px; text: "取消"; enabled: !root.saving; clicked => { root.dismiss(); } }
+                Button { width: 76px; height: 32px; text: "保存"; primary: true; enabled: !root.saving; clicked => { root.save(); } }
+            }
+            Rectangle { height: 3px; }
+        }
+    }
+}
+
+export component ExternalEditorWindow inherits Window {
+    title: "外部编辑器";
+    preferred-width: 504px; preferred-height: 381px;
+    min-width: 344px; min-height: 241px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in-out property <string> program;
+    in-out property <int> mode;
+    in-out property <string> arguments;
+    in property <bool> saving;
+    in property <string> feedback;
+    callback browse();
+    callback save(bool);
+    callback dismiss();
+    public function focus-first() { keys.focus(); }
+    public function focus-browse() { browse-button.focus(); }
+
+    private property <bool> dark: Palette.color-scheme == ColorScheme.dark ||
+        (Palette.color-scheme == ColorScheme.unknown && Palette.background.to-oklch().lightness < 0.5);
+    private property <color> ink: root.dark ? #e5edf6 : #18212f;
+    background: root.dark ? #181b21 : #f4f6f8;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { if !root.saving { root.dismiss(); } return accept; }
+            if event.text == Key.Return { if !root.saving { root.save(false); } return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; padding-bottom: 15px; spacing: 6px;
+            Text { text: "外部编辑器"; color: root.ink; font-size: 15px; font-weight: 600; height: 19px; vertical-alignment: center; }
+            Text {
+                text: "选择本机程序和打开参数；保存后供打开文件操作使用。";
+                color: root.dark ? #aebdd0 : #40536c; font-size: 12px; wrap: word-wrap;
+            }
+            fields := ScrollView {
+                vertical-stretch: 1; min-height: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: options.preferred-height;
+                options := VerticalLayout {
+                    width: fields.visible-width; padding-top: 4px; spacing: 0px;
+                    Text { text: "编辑器程序"; color: root.ink; font-size: 14px; font-weight: 600; height: 18px; }
+                    Rectangle { height: 7px; }
+                    HorizontalLayout {
+                        spacing: 6px; height: 32px;
+                        LineEdit {
+                            horizontal-stretch: 1; accessible-label: "编辑器程序位置";
+                            text <=> root.program; enabled: !root.saving;
+                            accepted => { if !root.saving { root.save(false); } }
+                        }
+                        browse-button := Button { text: "选择程序…"; width: 91px; enabled: !root.saving; clicked => { root.browse(); } }
+                    }
+                    Rectangle { height: 2px; }
+                    Text { text: "打开方式"; color: root.ink; font-size: 14px; font-weight: 600; height: 18px; }
+                    Rectangle { height: 6px; }
+                    ComboBox {
+                        height: 32px; accessible-label: "打开方式"; enabled: !root.saving;
+                        current-index <=> root.mode;
+                        model: ["仅打开文件", "Notepad++：打开到行", "VS Code：打开到行", "自定义"];
+                    }
+                    if root.mode == 3 : Rectangle { height: 4px; }
+                    if root.mode == 3 : TextEdit {
+                        height: 72px; wrap: no-wrap; accessible-label: "自定义打开参数，每行一项";
+                        text <=> root.arguments; enabled: !root.saving;
+                    }
+                    if root.mode == 3 : Rectangle { height: 4px; }
+                    if root.mode == 3 : Text {
+                        text: "每行一项；{file} 表示文件位置，{line} 表示行号。";
+                        color: root.ink; wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: root.dark ? #465269 : #d5dee9; }
+            if root.feedback == "" : Rectangle { height: 22px; }
+            if root.feedback != "" : message := ScrollView {
+                height: min(64px, max(22px, feedback-text.preferred-height + 8px));
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: feedback-text.preferred-height + 8px;
+                feedback-text := Text {
+                    y: 8px; width: message.visible-width; text: root.feedback; wrap: word-wrap;
+                    color: root.dark ? #ffa79c : #9d201d; accessible-live-region: polite;
+                }
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 6px; padding-right: 3px;
+                Button { text: "移除设置"; height: 32px; width: 80px; enabled: !root.saving; clicked => { root.save(true); } }
+                Button { text: "取消"; height: 32px; width: 76px; enabled: !root.saving; clicked => { root.dismiss(); } }
+                Button { text: "保存"; height: 32px; width: 76px; enabled: !root.saving; primary: true; clicked => { root.save(false); } }
+            }
+        }
+    }
+}

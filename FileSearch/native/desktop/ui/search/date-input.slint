@@ -1,0 +1,207 @@
+import { Button, LineEdit } from "std-widgets.slint";
+
+export struct CalendarCell {
+    key: int,
+    label: string,
+    description: string,
+    adjacent: bool,
+}
+
+export struct CalendarPage {
+    title: string,
+    weekdays: [string],
+    cells: [CalendarCell],
+}
+
+export global CalendarDate {
+    pure callback open-at(string) -> int;
+    pure callback move(int, int, int) -> int;
+    pure callback month-edge(int, bool) -> int;
+    pure callback page(int, int) -> CalendarPage;
+    pure callback display(int, bool) -> string;
+    pure callback selected-day(int) -> string;
+}
+
+export component DateInput inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> highlight;
+    in property <bool> enabled: true;
+    in property <bool> short-format;
+    in-out property <string> text;
+    in-out property <string> date-source;
+    callback accepted();
+    height: 32px;
+    forward-focus: field;
+
+    private property <int> cursor;
+    private property <int> selected-key;
+    private property <int> level;
+    private property <CalendarPage> page: popup.is-open ? CalendarDate.page(root.cursor, root.level) : {};
+
+    function open() {
+        if root.enabled && !popup.is-open {
+            root.cursor = CalendarDate.open-at(root.date-source == "" ? root.text : root.date-source);
+            root.selected-key = root.text == "" ? 0 : root.cursor;
+            root.level = 0;
+            popup.show();
+        }
+    }
+
+    function dismiss() {
+        popup.close();
+        field.focus();
+    }
+
+    function pick(key: int) {
+        if key > 0 {
+            if root.level > 0 {
+                root.cursor = key;
+                root.level -= 1;
+            } else {
+                root.text = CalendarDate.display(key, root.short-format);
+                root.date-source = CalendarDate.selected-day(key);
+                root.dismiss();
+            }
+        }
+    }
+
+    function navigate(direction: int) {
+        root.cursor = CalendarDate.move(root.cursor, 0,
+            direction * (root.level == 0 ? 1 : root.level == 1 ? 12 : 120));
+    }
+
+    changed enabled => { if !root.enabled && popup.is-open { popup.close(); } }
+
+    edit-area := FocusScope {
+        x: 0px; y: 0px; width: parent.width - 27px; height: parent.height;
+        forward-focus: field;
+        capture-key-pressed(event) => {
+            if event.text == Key.F4 || (event.text == Key.DownArrow && event.modifiers.alt) {
+                root.open();
+                return accept;
+            }
+            return reject;
+        }
+        field := LineEdit {
+            x: 0px; y: 0px; width: parent.width; height: parent.height; min-width: 0px;
+            text <=> root.text;
+            enabled: root.enabled;
+            accessible-label: root.label;
+            placeholder-text: "Select a date";
+            edited => { root.date-source = ""; }
+            accepted => { root.accepted(); }
+        }
+    }
+    toggle := Rectangle {
+        x: parent.width - 28px; width: 28px; height: parent.height;
+        background: mouse.has-hover && root.enabled ? root.highlight : root.panel;
+        border-color: trigger.has-focus ? root.ink : root.line;
+        border-width: trigger.has-focus ? 2px : 1px;
+        border-radius: 3px;
+        accessible-role: button;
+        accessible-label: root.label + "日历";
+        accessible-enabled: root.enabled;
+        accessible-expandable: true;
+        accessible-expanded: popup.is-open;
+        accessible-action-expand => { root.open(); }
+        accessible-action-default => { if popup.is-open { root.dismiss(); } else { root.open(); } }
+        Path {
+            x: 8px; y: 10px; width: 12px; height: 12px;
+            commands: "M 0.5 2.5 L 11.5 2.5 L 11.5 11.5 L 0.5 11.5 Z M 0.5 5 L 11.5 5 M 3 0 L 3 4 M 9 0 L 9 4";
+            stroke: root.ink; stroke-width: 1px;
+        }
+        trigger := FocusScope {
+            enabled: root.enabled;
+            mouse := TouchArea { enabled: root.enabled; clicked => { if popup.is-open { root.dismiss(); } else { root.open(); } } }
+            key-pressed(event) => {
+                if event.text == Key.Space || event.text == Key.Return || event.text == Key.F4 ||
+                    (event.text == Key.DownArrow && event.modifiers.alt) {
+                    root.open();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px; y: root.height + 2px;
+        width: 252px; height: root.level == 0 ? 244px : 184px;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-focus;
+        popup-focus := FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.F4 { root.dismiss(); return accept; }
+                if event.text == Key.Tab || event.text == Key.Backtab { root.dismiss(); return reject; }
+                if event.text == Key.Return || event.text == Key.Space {
+                    root.pick(root.cursor);
+                    return accept;
+                }
+                if event.text == Key.PageUp || event.text == Key.PageDown {
+                    root.navigate(event.text == Key.PageUp ? -1 : 1);
+                    return accept;
+                }
+                if event.text == Key.Home || event.text == Key.End {
+                    root.cursor = CalendarDate.month-edge(root.cursor, event.text == Key.End);
+                    return accept;
+                }
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow ||
+                    event.text == Key.UpArrow || event.text == Key.DownArrow {
+                    let step = event.text == Key.LeftArrow ? -1 : event.text == Key.RightArrow ? 1 :
+                        event.text == Key.UpArrow ? (root.level == 0 ? -7 : -4) : (root.level == 0 ? 7 : 4);
+                    root.cursor = CalendarDate.move(root.cursor, root.level == 0 ? step : 0,
+                        root.level == 0 ? 0 : root.level == 1 ? step : step * 12);
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                border-color: root.line; border-width: 1px; border-radius: 4px; background: root.panel;
+                accessible-role: groupbox;
+                accessible-label: root.label + "日历";
+                HorizontalLayout {
+                    x: 7px; y: 7px; width: parent.width - 14px; height: 30px;
+                    spacing: 4px;
+                    Button { width: 32px; text: "‹"; accessible-label: root.level == 0 ? "上个月" : "上一页"; clicked => { root.navigate(-1); } }
+                    Button {
+                        text: root.page.title; enabled: root.level < 2;
+                        accessible-label: root.page.title;
+                        clicked => { root.level = min(2, root.level + 1); }
+                    }
+                    Button { width: 32px; text: "›"; accessible-label: root.level == 0 ? "下个月" : "下一页"; clicked => { root.navigate(1); } }
+                }
+                for weekday[index] in root.page.weekdays : Text {
+                    x: 7px + index * 34px; y: 40px; width: 34px; height: 24px;
+                    text: weekday; color: root.ink; horizontal-alignment: center; vertical-alignment: center;
+                }
+                for cell[index] in root.page.cells : Rectangle {
+                    private property <int> cursor-scale: root.level == 0 ? 1 : root.level == 1 ? 100 : 10000;
+                    private property <bool> current: cell.key > 0 &&
+                        floor(cell.key / self.cursor-scale) == floor(root.cursor / self.cursor-scale);
+                    x: 7px + Math.mod(index, root.level == 0 ? 7 : 4) * (root.level == 0 ? 34px : 59px);
+                    y: (root.level == 0 ? 64px : 45px) +
+                        floor(index / (root.level == 0 ? 7 : 4)) * (root.level == 0 ? 28px : 40px);
+                    width: root.level == 0 ? 34px : 59px;
+                    height: root.level == 0 ? 28px : 40px;
+                    border-radius: 3px;
+                    background: cell.key > 0 && (day-mouse.has-hover || self.current || cell.key == root.selected-key)
+                        ? root.highlight : transparent;
+                    border-color: root.ink;
+                    border-width: self.current ? 1px : 0px;
+                    accessible-role: button;
+                    accessible-label: cell.description;
+                    accessible-enabled: cell.key > 0;
+                    accessible-action-default => { root.pick(cell.key); }
+                    Text {
+                        text: cell.label; color: root.ink; opacity: cell.adjacent ? 0.55 : 1;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    day-mouse := TouchArea { enabled: cell.key > 0; clicked => { root.pick(cell.key); } }
+                }
+            }
+        }
+    }
+}

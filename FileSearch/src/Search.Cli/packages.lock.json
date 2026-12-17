@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "search.client": { "type": "Project", "dependencies": { "Search.Contracts": "[1.0.0, )" } },
+      "search.contracts": { "type": "Project" }
+    },
+    "net10.0-windows7.0/win-x64": {}
+  }
+}

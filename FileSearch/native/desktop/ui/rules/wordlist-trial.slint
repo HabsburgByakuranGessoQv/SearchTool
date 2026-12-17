@@ -1,0 +1,181 @@
+import { Button, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { WordListText } from "wordlist-text.slint";
+
+export struct WordListTrialResult { description: string, status: string, positive: string, negative: string }
+export struct WordListTrialSources { file-name: bool, folder: bool }
+export struct WordListTrialSample { text: string, file-name: string, folder: string }
+
+component TrialSample inherits Rectangle {
+    in property <string> heading;
+    in property <string> subject;
+    in property <bool> body;
+    in property <WordListTrialSources> sources;
+    in property <color> ink;
+    in property <color> muted;
+    in property <string> outcome;
+    in property <bool> editable;
+    private property <string> sample;
+    private property <length> folder-offset: root.sources.file-name ? 61px : 0px;
+    private property <length> metadata-height: root.sources.file-name || root.sources.folder
+        ? 64px + (root.sources.folder ? root.folder-offset : 0px) : 0px;
+    private property <{top: length, height: length}> focused-input:
+        folder-input.has-focus ? { top: folder-input.y, height: folder-input.height + 30px } :
+        file-input.has-focus ? { top: file-input.y, height: file-input.height + (root.sources.folder ? 0px : 30px) } :
+        body-sample.has-focus ? { top: body-sample.y, height: body-sample.height } :
+        name-sample.has-focus ? { top: name-sample.y, height: name-sample.height } :
+        { top: 0px, height: 0px };
+    callback edited();
+    callback reveal-input(length, length);
+
+    changed focused-input => { root.reveal-focused(); }
+    public function reveal-focused() {
+        if root.focused-input.height > 0px {
+            root.reveal-input(root.focused-input.top, root.focused-input.height);
+        }
+    }
+    public function focus-input() {
+        if root.body { body-sample.focus(); } else { name-sample.focus(); }
+    }
+    public function capture() -> WordListTrialSample {
+        return {text: root.sample, file-name: root.sources.file-name ? file-input.text : "",
+            folder: root.sources.folder ? folder-input.text : ""};
+    }
+    public function restore(value: WordListTrialSample) {
+        root.sample = value.text;
+        file-input.text = value.file-name;
+        folder-input.text = value.folder;
+    }
+
+    Text { x: 0px; y: 0px; width: parent.width; height: 17px; text: root.heading; color: root.ink; font-weight: 600; }
+    Text { x: 0px; y: 23px; width: parent.width; height: 17px; text: root.subject; color: root.ink; }
+    name-sample := LineEdit {
+        visible: !root.body; x: 3px; y: 44px; width: parent.width - 6px; height: 31px;
+        text <=> root.sample; accessible-label: root.heading + root.subject; enabled: root.editable;
+        edited => { root.edited(); }
+    }
+    body-sample := TextEdit {
+        visible: root.body; x: 3px; y: 44px; width: parent.width - 6px; height: 64px;
+        text <=> root.sample; accessible-label: root.heading + root.subject; wrap: word-wrap; enabled: root.editable;
+        edited => { root.edited(); }
+    }
+    Text { visible: root.sources.file-name; x: 0px; y: 117px; width: parent.width; height: 17px; text: "文件名"; color: root.ink; }
+    file-input := LineEdit {
+        visible: root.sources.file-name; x: 3px; y: 139px; width: parent.width - 6px; height: 30px;
+        accessible-label: root.heading + "文件名"; edited => { root.edited(); } enabled: root.editable;
+    }
+    Text {
+        visible: root.sources.folder; x: 0px; y: 117px + root.folder-offset; width: parent.width; height: 17px;
+        text: "所在文件夹"; color: root.ink;
+    }
+    folder-input := LineEdit {
+        visible: root.sources.folder; x: 3px; y: 139px + root.folder-offset; width: parent.width - 6px; height: 30px;
+        accessible-label: root.heading + "所在文件夹"; edited => { root.edited(); } enabled: root.editable;
+    }
+    Text {
+        x: 0px; y: root.body ? 114px + root.metadata-height : 81px; width: parent.width; height: 20px;
+        text: root.outcome; color: root.muted; vertical-alignment: center;
+    }
+}
+
+export component WordListTrialPanel inherits Rectangle {
+    in property <int> source-line;
+    in property <string> expression;
+    in property <string> subject;
+    in property <bool> body;
+    in property <WordListTrialSources> sources;
+    in property <bool> dark;
+    in property <color> ink;
+    in property <color> muted;
+    in property <WordListTrialResult> result;
+    in property <bool> file-busy;
+    callback samples-edited();
+    callback choose-example-file(bool);
+    callback more-examples();
+    callback verify();
+    callback back();
+    private property <length> sample-height: root.body ? 136px
+        + (root.sources.file-name || root.sources.folder ? 64px : 0px)
+        + (root.sources.file-name && root.sources.folder ? 61px : 0px) : 103px;
+
+    public function focus-first() { positive-sample.focus-input(); }
+    public function capture-positive() -> WordListTrialSample { return positive-sample.capture(); }
+    public function capture-negative() -> WordListTrialSample { return negative-sample.capture(); }
+    public function restore-samples(positive: WordListTrialSample, negative: WordListTrialSample) {
+        positive-sample.restore(positive); negative-sample.restore(negative);
+    }
+    public function clear-samples() {
+        root.restore-samples({text: "", file-name: "", folder: ""}, {text: "", file-name: "", folder: ""});
+    }
+    public function focus-example-file(save: bool) {
+        if save { save-examples.focus(); } else { read-examples.focus(); }
+    }
+    public function focus-more-examples() { more-examples-button.focus(); }
+
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: "第 " + root.source-line + " 行 · 样例验证"; height: 16px; color: root.ink; font-weight: 600; }
+        VerticalLayout {
+            spacing: 7px;
+            original := WordListText {
+                text: root.expression; height: clamp(self.text-height + 8px, 32px, 50px);
+                read-only: true; label: "当前条目原文"; wrap: word-wrap; dark: root.dark;
+                vertical-inset: 4px; content-alignment: center;
+            }
+            Rectangle {
+                height: clamp(explanation.text-height + 8px, root.sources.file-name || root.sources.folder ? 76px : 43px, 88px);
+                explanation := WordListText {
+                    x: 3px; width: parent.width - 6px; height: parent.height;
+                    text: root.result.description; read-only: true; label: "当前条目说明"; wrap: word-wrap;
+                    dark: root.dark; vertical-inset: 4px;
+                }
+            }
+        }
+        Rectangle { height: 6px; }
+        viewport := ScrollView {
+            vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+            property <bool> stacked: self.width < 520px;
+            property <length> sample-width: self.stacked ? self.visible-width : (self.visible-width - 14px) / 2;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, self.stacked ? root.sample-height * 2 + 12px : root.sample-height);
+            changed visible-height => { positive-sample.reveal-focused(); negative-sample.reveal-focused(); }
+            changed stacked => { positive-sample.reveal-focused(); negative-sample.reveal-focused(); }
+            function reveal(top: length, height: length) {
+                if top + self.content-y < 0px {
+                    self.content-y = -top;
+                } else if top + height + self.content-y > self.visible-height {
+                    self.content-y = max(self.visible-height - self.content-height, self.visible-height - top - height);
+                }
+            }
+            positive-sample := TrialSample {
+                x: 0px; y: 0px; width: parent.sample-width; height: root.sample-height;
+                heading: "应该找到"; subject: root.subject; body: root.body; ink: root.ink; muted: root.muted;
+                sources: root.sources; outcome: root.result.positive; editable: !root.file-busy; edited => { root.samples-edited(); }
+                reveal-input(top, height) => { viewport.reveal(self.y + top, height); }
+            }
+            negative-sample := TrialSample {
+                x: parent.stacked ? 0px : parent.sample-width + 14px; y: parent.stacked ? root.sample-height + 12px : 0px;
+                width: parent.sample-width; height: root.sample-height;
+                heading: "不应找到"; subject: root.subject; body: root.body; ink: root.ink; muted: root.muted;
+                sources: root.sources; outcome: root.result.negative; editable: !root.file-busy; edited => { root.samples-edited(); }
+                reveal-input(top, height) => { viewport.reveal(self.y + top, height); }
+            }
+        }
+        if root.result.status != "" : Text { text: root.result.status; color: root.muted; wrap: word-wrap; }
+        Rectangle {
+            private property <bool> wrapped: self.width < 509px;
+            private property <length> left: max(0px, self.width - 3px - (self.wrapped ? 418px : 506px));
+            height: self.wrapped ? 70px : 32px;
+            read-examples := Button { text: "读取样例"; x: parent.left; width: 100px; height: 32px;
+                enabled: !root.file-busy; clicked => { root.choose-example-file(false); } }
+            save-examples := Button { text: "另存样例"; x: parent.left + 106px; width: 100px; height: 32px;
+                enabled: !root.file-busy; clicked => { root.choose-example-file(true); } }
+            more-examples-button := Button { text: "更多样例…"; x: parent.left + 212px; width: 95px; height: 32px;
+                enabled: !root.file-busy; clicked => { root.more-examples(); } }
+            Button { text: "验证样例"; x: parent.left + 313px; width: 105px; height: 32px;
+                enabled: !root.file-busy; clicked => { root.verify(); } }
+            Button { text: "返回条目"; x: parent.left + (parent.wrapped ? 0px : 424px);
+                y: parent.wrapped ? 38px : 0px; width: 82px; height: 32px;
+                enabled: !root.file-busy; clicked => { root.back(); } }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+import { Palette } from "std-widgets.slint";
+
+// WPF DesktopPalette AppBorderBrush. The native control retains focus and pointer handling.
+export component ControlBorder inherits Rectangle {
+    background: transparent;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Palette.color-scheme == ColorScheme.dark ? #79879d : #6b778a;
+    accessible-role: none;
+}
+
+export component ControlFrame inherits Rectangle {
+    in property <bool> outlined;
+    height: 32px;
+    @children
+    ControlBorder { visible: root.outlined; }
+}

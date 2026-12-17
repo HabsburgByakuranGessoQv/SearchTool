@@ -1,0 +1,10 @@
+# Literal condition engine
+
+Pure .NET 10; no UI, storage, document parser or third-party package dependency. Compile once, evaluate concurrently with independent readers. The caller owns each reader. Document extraction must supply one appropriate logical text segment at a time; the engine does not merge unrelated cells or paragraphs.
+
+- Literal matching uses ordinal comparison. Case is ignored by default; no regex, trimming, accent folding or Unicode normalization is applied.
+- `Words` defaults to any word; `RequireAll=true` requires all. `All`, `Any` and one-child `Not` use three-valued logic. With `complete=false`, a missing literal is undetermined; an observed literal remains known.
+- `Count` counts distinct positive source spans `(Offset, Length)` across the complete condition, even if a sibling branch prevents the condition from matching. Odd NOT depth supplies no positive evidence; double NOT restores it. It is not a count of satisfied rules. Overlapping spans count separately. Consumers should check `Decision` before emitting a matched-file result.
+- Offsets and lengths are original UTF-16 code units. Evidence retains actual matched text, is sorted by offset/length, and is capped separately from the full count. `CountComplete` follows the caller's declared input completeness; an evidence cap does not make the count incomplete. A matched positive clause does not prove the rest of an incomplete file was read.
+- Reads use 8,192-character blocks plus at most 4,095 characters of overlap. Per-literal next hits are merged in a bounded queue; total hits are never retained in memory. Cancellation is checked between reads and during matching. Reader errors propagate, so the host must record unread/failed coverage instead of "no match".
+- Compilation rejects depth over 64, over 2,048 nodes, over 1,024 distinct words, over 4,096 word slots, terms longer than 4,096 characters, or over 1,048,576 total term characters. Evidence limit is 0–10,000. Limits apply before scanning, avoiding partial silent truncation.

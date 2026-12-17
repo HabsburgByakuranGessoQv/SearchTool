@@ -1,0 +1,89 @@
+import {Button,CheckBox,ComboBox,LineEdit,ScrollView,TextEdit} from "std-widgets.slint";
+import {ImportRow} from "rule-text-import.slint";
+
+export component ReferenceImportWindow inherits Window {
+    title:"转换旧词表";preferred-width:494px;preferred-height:600px;min-width:340px;min-height:260px;
+    in-out property <ImportRow> input;
+    in-out property <bool> busy;
+    in-out property <bool> closing;
+    in-out property <bool> ready;
+    in-out property <bool> expanded;
+    in-out property <bool> applying;
+    in-out property <string> status;
+    in-out property <string> issues;
+    in-out property <string> summary;
+    in property <string> scope;
+    property <bool> body:root.input.kind==1;
+    callback action(string);
+    callback dismiss();
+    public function reset(){
+        root.ready=false;root.status="";root.issues="";root.summary="";
+    }
+    public function focus-first(){relation.focus();}
+    function reveal(top:length,h:length){
+        let offset=top - panel.absolute-position.y;
+        if offset<0px || offset+h>panel.visible-height {
+            panel.content-y=clamp(panel.content-y - offset + max(0px,(panel.visible-height - h)/2),
+                min(0px,panel.visible-height - panel.content-height),0px);
+        }
+    }
+    FocusScope {
+        key-pressed(e)=>{if e.text==Key.Escape {root.dismiss();return accept;}return reject;}
+        VerticalLayout {
+            x:0px;y:0px;width:root.width;height:root.height;padding:18px;spacing:12px;
+            panel:=ScrollView {
+                horizontal-scrollbar-policy:always-off;content-width:self.visible-width;
+                vertical-stretch:1;min-height:0px;
+                VerticalLayout {
+                    x:0px;y:0px;width:panel.visible-width - 9px;spacing:8px;alignment:start;
+                    Text {text:root.input.filename;wrap:char-wrap;font-weight:600;}
+                    Text {text:root.scope;wrap:word-wrap;}
+                    relation:=ComboBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"行关系";model:["任意一行满足","每一行都满足"];
+                        current-index:root.input.all ? 1 : 0;enabled:!root.busy;
+                        selected=>{root.input.all=self.current-index==1;root.reset();}}
+                    if !root.body || !root.input.regex : CheckBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"原词表使用可变文字";checked <=> root.input.wildcards;
+                        enabled:!root.busy;toggled=>{root.reset();}
+                        Tooltip {text:@markdown("原词表中的 *、?、<、> 有特殊含义时勾选。部分可变文字条件暂不能转换，检查后会列出问题。");}}
+                    if root.body : CheckBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"旧版样式组合";checked <=> root.input.regex;enabled:!root.busy;toggled=>{root.reset();}}
+                    if root.body && !root.input.regex && root.input.wildcards : ComboBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧词表长行处理";
+                        model:["长行按原文查找","按旧版切分（8,192 字符）","按旧版切分（20,480 字符）"];
+                        current-index <=> root.input.line-length;enabled:!root.busy;selected=>{root.reset();}}
+                    if root.body : CheckBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"仅统计符合条件的命中";checked <=> root.input.count-rows;enabled:!root.busy;toggled=>{root.reset();}}
+                    if root.body : Text {wrap:word-wrap;text:root.input.count-rows ? "只统计满足整行条件的命中位置，同一位置不重复计算。词表最多 512 行；文件较长或读取不完整时，次数可能显示为未确定。" : "正文命中按位置统计，可能与旧软件报表不同。";}
+                    if root.body && !root.input.regex : VerticalLayout {
+                        spacing:8px;
+                        Button {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"旧词距设置";accessible-expanded:root.expanded;clicked=>{root.expanded=!root.expanded;}}
+                        if root.expanded : HorizontalLayout {
+                            spacing:6px;Text {text:"旧词距";vertical-alignment:center;}
+                            LineEdit {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧词表未注明时的词距";text <=> root.input.gap;enabled:!root.busy;edited=>{root.reset();}}
+                        }
+                        HorizontalLayout {
+                            spacing:6px;
+                            ComboBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"旧版相似方式";current-index <=> root.input.profile;
+                                model:["未指定","较严格（原设置 0）","适中（原设置 1）","较宽松（原设置 2）"];enabled:!root.busy;selected=>{root.reset();}}
+                            Button {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"读取旧设置";enabled:!root.busy;clicked=>{root.action("settings");}}
+                        }
+                    }
+                    CheckBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}text:"将样式引号作为引号";enabled:!root.busy;checked <=> root.input.quotes;toggled=>{root.reset();}
+                        Tooltip {text:@markdown("原软件启用了同类选项时勾选。请检查转换后的条件。");}}
+                    ComboBox {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}accessible-label:"词表文字格式";current-index <=> root.input.encoding;enabled:!root.busy;
+                        model:["自动识别","UTF-8","Unicode（小端）","Unicode（大端）","UTF-32（小端）","UTF-32（大端）","中文编码"];selected=>{root.reset();}}
+                    Text {text:"转换为独立条件后，修改原词表不会自动更新规则。";wrap:word-wrap;}
+                    Text {text:root.status;wrap:word-wrap;accessible-live-region:polite;}
+                    if root.issues!="" || root.summary!="" : TextEdit {changed has-focus=>{if self.has-focus {root.reveal(self.absolute-position.y,self.height);}}
+                        height:150px;read-only:true;wrap:no-wrap;accessible-label:root.issues!="" ? "不能转换的项目" : "转换后的条件";
+                        text:root.issues!="" ? root.issues : root.summary;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing:8px;height:32px;alignment:end;
+                Button {text:"取消";min-width:70px;enabled:!root.applying && !root.closing;clicked=>{root.dismiss();}}
+                if root.issues!="" && root.width>=440px : Button {text:"复制问题";enabled:!root.busy;clicked=>{root.action("copy");}}
+                Button {text:"检查词表";min-width:90px;enabled:!root.busy;clicked=>{root.action("check");}}
+                Button {text:root.body ? "替换当前内容条件" : "替换当前名称条件";enabled:!root.busy && root.ready;clicked=>{root.action("apply");}}
+            }
+            if root.issues!="" && root.width<440px : Button {text:"复制问题";enabled:!root.busy;clicked=>{root.action("copy");}}
+        }
+    }
+}

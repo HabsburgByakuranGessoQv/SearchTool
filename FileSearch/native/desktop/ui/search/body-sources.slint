@@ -1,0 +1,151 @@
+import { Button, CheckBox, ComboBox, ScrollView, TextEdit } from "std-widgets.slint";
+
+export global BodySourceEditor {
+    in-out property <bool> word-list;
+    in-out property <bool> name-list;
+    in-out property <bool> whole-name: true;
+    in-out property <int> hash-kind: 1;
+    in-out property <int> encoding;
+    in-out property <bool> md5;
+    in-out property <bool> sha1;
+    in-out property <bool> sha256: true;
+    in-out property <bool> sha512;
+    in-out property <string> values;
+    in-out property <string> summary;
+    in-out property <string> confirmed-path;
+    in-out property <string> sample;
+    in-out property <bool> show-sample;
+    in-out property <string> error;
+    in-out property <bool> reading;
+    in property <[string]> encodings: ["自动识别", "UTF-8", "Unicode（小端）", "Unicode（大端）", "UTF-32（小端）", "UTF-32（大端）", "中文编码"];
+    callback choose();
+    callback preview();
+    callback apply();
+    callback hash-changed(bool);
+    callback read-result(string, bool);
+}
+
+export component BodySourcePanel inherits Rectangle {
+    in property <color> ink;
+    in property <color> muted;
+    in property <color> line;
+    in property <color> panel;
+    in property <bool> available;
+    in property <bool> composing;
+    out property <length> panel-height: min(460px, content.preferred-height + 90px);
+    callback cancel();
+
+    border-width: 1px; border-color: root.line; background: root.panel;
+    accessible-role: groupbox; accessible-label: BodySourceEditor.word-list ? "查找词表" : "文件校验";
+    forward-focus: panel-focus;
+    panel-focus := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && !root.composing { root.cancel(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; padding-bottom: 18px; spacing: 0px;
+            ScrollView {
+                vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: parent.width; spacing: 4px;
+                    Text {
+                        height: 19px; font-size: 15px; font-weight: 650; color: root.ink; vertical-alignment: center;
+                        text: BodySourceEditor.word-list ? "查找词表" : "文件校验";
+                    }
+                    Text {
+                        height: 18px; color: root.muted;
+                        text: BodySourceEditor.word-list ? "读取预览后选择使用；取消保留当前条件。" : "选择算法及校验值来源；取消保留当前条件。";
+                    }
+                    Rectangle { height: 3px; }
+                    if BodySourceEditor.word-list : HorizontalLayout {
+                        height: 32px; spacing: 6px;
+                        Button { text: "选择词表…"; enabled: root.available; clicked => { BodySourceEditor.choose(); } }
+                        ComboBox {
+                            width: 150px; model: BodySourceEditor.encodings; current-index <=> BodySourceEditor.encoding;
+                            accessible-label: "词表文字格式"; enabled: root.available;
+                            selected => { BodySourceEditor.preview(); }
+                        }
+                        Button { text: "预览"; enabled: root.available; clicked => { BodySourceEditor.preview(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if !BodySourceEditor.word-list : VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            height: 32px;
+                            Rectangle { horizontal-stretch: 1; }
+                            ComboBox {
+                                width: 150px; accessible-label: "文件校验来源";
+                                model: ["粘贴校验值", "选择样例文件", "加载校验清单"]; current-index <=> BodySourceEditor.hash-kind;
+                                enabled: root.available; selected => { BodySourceEditor.hash-changed(true); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            height: 38px; spacing: 6px; padding-left: 8px;
+                            CheckBox { width: 128px; text: "MD5"; checked <=> BodySourceEditor.md5; enabled: root.available; toggled => { BodySourceEditor.hash-changed(false); } }
+                            CheckBox { width: 128px; text: "SHA-1"; checked <=> BodySourceEditor.sha1; enabled: root.available; toggled => { BodySourceEditor.hash-changed(false); } }
+                            CheckBox { text: "SHA-256"; checked <=> BodySourceEditor.sha256; enabled: root.available; toggled => { BodySourceEditor.hash-changed(false); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            height: 38px; spacing: 6px; padding-left: 8px;
+                            CheckBox { text: "SHA-512"; checked <=> BodySourceEditor.sha512; enabled: root.available; toggled => { BodySourceEditor.hash-changed(false); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if BodySourceEditor.hash-kind == 0 : TextEdit {
+                            height: 74px; text <=> BodySourceEditor.values; read-only: !root.available;
+                            accessible-label: "完整文件校验值";
+                            accessible-description: "每行一个完整校验值，也可以用逗号分隔";
+                            Tooltip { text: @markdown("每行一个完整校验值，也可以用逗号分隔"); }
+                            edited => { BodySourceEditor.hash-changed(false); }
+                        }
+                        if BodySourceEditor.hash-kind != 0 : HorizontalLayout {
+                            height: 32px; spacing: 6px;
+                            Button { text: "选择文件…"; enabled: root.available; clicked => { BodySourceEditor.choose(); } }
+                            if BodySourceEditor.hash-kind == 2 : ComboBox {
+                                width: 150px; model: BodySourceEditor.encodings; current-index <=> BodySourceEditor.encoding;
+                                accessible-label: "校验清单文字格式"; enabled: root.available;
+                                selected => { BodySourceEditor.hash-changed(false); }
+                            }
+                            Button { text: "读取校验值"; enabled: root.available; clicked => { BodySourceEditor.preview(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                    Text {
+                        min-height: 20px; color: root.ink; wrap: word-wrap;
+                        text: BodySourceEditor.reading ? "正在读取…" : BodySourceEditor.summary;
+                        if BodySourceEditor.confirmed-path != "" : Tooltip { Text { text: BodySourceEditor.confirmed-path; } }
+                    }
+                    if BodySourceEditor.name-list : CheckBox {
+                        text: "匹配完整名称"; checked <=> BodySourceEditor.whole-name; enabled: root.available;
+                    }
+                    if BodySourceEditor.word-list && BodySourceEditor.sample != "" : HorizontalLayout {
+                        height: 28px;
+                        Button {
+                            checkable: true; checked <=> BodySourceEditor.show-sample;
+                            text: "查看前几行";
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if BodySourceEditor.word-list && BodySourceEditor.sample != "" && BodySourceEditor.show-sample : TextEdit {
+                        height: 110px; text: BodySourceEditor.sample; read-only: true; accessible-label: "词表前几行";
+                    }
+                    if BodySourceEditor.error != "" : Text { min-height: 22px; text: BodySourceEditor.error; color: #ad3b28; wrap: word-wrap; }
+                }
+            }
+            Rectangle { height: 1px; background: root.line; }
+            HorizontalLayout {
+                height: 55px; padding-top: 23px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "取消"; width: 76px; clicked => { root.cancel(); } }
+                Button {
+                    text: BodySourceEditor.word-list ? "使用词表" : "使用文件校验";
+                    min-width: 76px; primary: true; enabled: root.available;
+                    clicked => { BodySourceEditor.apply(); }
+                }
+            }
+        }
+    }
+}

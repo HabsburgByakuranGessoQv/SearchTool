@@ -1,0 +1,220 @@
+import { Button, Palette, ScrollView } from "std-widgets.slint";
+
+// The editor owns only a working copy of one physical row. Soft wrapping does not
+// insert a line break, and the import window controls the single undoable commit.
+export component ImportLineEditor inherits Window {
+    title: "编辑第 " + root.number + " 行";
+    preferred-width: 760px; preferred-height: 510px;
+    min-width: 438px; min-height: 350px;
+    default-font-size: 14px;
+    in property <int> number;
+    in property <string> source-label;
+    in property <string> original;
+    in property <string> problem;
+    in property <string> suggestion;
+    in property <string> phrase;
+    in property <string> literal;
+    in property <string> closing;
+    in property <bool> needs-options;
+    in property <int> start: -1;
+    in property <int> stop: -1;
+    in property <string> marked;
+    in-out property <string> error;
+    out property <string> value: input.text;
+    private property <bool> dirty: input.text != root.original;
+    private property <bool> composing: input.preedit-text != "";
+    private property <bool> confirm-discard;
+    private property <bool> precise: root.start >= 0 && root.stop >= root.start;
+    private property <bool> has-choice: root.closing != "" || root.phrase != "" || root.literal != "";
+    private property <length> mark-x;
+    private property <length> mark-y;
+    private property <bool> located;
+    private property <length> located-width;
+    callback leave(bool, bool);
+    callback can-paste() -> bool;
+    // Wrapping depends on the final viewport. Invalidate the old marker before
+    // remeasuring the native selection, and never move a user's own selection.
+    Timer {
+        running: root.precise && !root.dirty && !root.composing && input.width != root.located-width &&
+            input.anchor-position-byte-offset == root.stop && input.cursor-position-byte-offset == root.start;
+        interval: 1ms;
+        triggered => {
+            root.located-width = input.width;
+            input.set-selection-offsets(root.stop, root.start);
+        }
+    }
+    public function cancel() {
+        if root.composing { return; }
+        if root.confirm-discard { root.confirm-discard = false; input.focus(); }
+        else if root.dirty { root.confirm-discard = true; }
+        else { root.leave(false, false); }
+    }
+    function reveal() {
+        input.focus();
+        if root.precise && !root.dirty {
+            // Keep the caret at the beginning of the selected range, including
+            // an empty insertion marker at the end of a line.
+            input.set-selection-offsets(root.stop, root.start);
+        } else { input.set-selection-offsets(0, 0); }
+    }
+    public function begin(paste: bool) {
+        input.text = root.original;
+        root.reveal();
+        if paste && root.can-paste() { input.select-all(); input.paste(); }
+    }
+    function preview(candidate: string) {
+        if root.composing || root.dirty { return; }
+        input.text = candidate;
+        root.error = "";
+        input.focus();
+        input.set-selection-offsets(0, 0);
+        content.content-y = 0px;
+    }
+    function commit() {
+        if root.dirty && !root.composing && !root.confirm-discard { root.leave(true, false); }
+    }
+
+    FocusScope {
+        capture-key-pressed(e) => {
+            if root.composing { return reject; }
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            if e.text == Key.Return && e.modifiers.control {
+                root.commit();
+                return accept;
+            }
+            if input.has-focus {
+                if e.text == Key.Return { return accept; }
+                if (e.modifiers.control && (e.text == "v" || e.text == "V")) || (e.modifiers.shift && e.text == Key.Insert) {
+                    if root.can-paste() { input.paste(); }
+                    return accept;
+                }
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            HorizontalLayout {
+                height: 32px; spacing: 8px;
+                Text {
+                    text: root.source-label; font-weight: 600; color: Palette.foreground;
+                    vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px;
+                    Tooltip { Text { text: root.source-label; wrap: char-wrap; max-width: 400px; } }
+                }
+                if root.precise && !root.dirty : Button {
+                    text: "定位提示"; enabled: !root.composing;
+                    clicked => { root.reveal(); }
+                }
+                if root.dirty && !root.confirm-discard : Button {
+                    text: "还原本行"; enabled: !root.composing;
+                    clicked => { input.text = root.original; root.error = ""; root.reveal(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1; min-height: 60px;
+                border-color: input.has-focus ? Palette.selection-background : Palette.foreground.transparentize(0.75);
+                border-radius: 4px; border-width: 1px; background: Palette.background;
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: "撤销"; activated => { input.undo(); } }
+                        MenuItem { title: "重做"; activated => { input.redo(); } }
+                        MenuSeparator { }
+                        MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
+                        MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
+                        MenuItem { title: "粘贴"; activated => { if root.can-paste() { input.paste(); } } }
+                        MenuItem { title: "全选"; activated => { input.select-all(); } }
+                    }
+                    content := ScrollView {
+                        x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
+                        horizontal-scrollbar-policy: always-off;
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, input.preferred-height + 6px);
+                        if root.located && root.located-width == input.width && !root.dirty && !root.composing : Rectangle {
+                            x: root.mark-x; y: root.mark-y;
+                            width: max(3px, min(portion.preferred-width, content.visible-width - self.x));
+                            height: 20px; background: Palette.selection-background.transparentize(0.80);
+                            portion := Text { visible: false; font-size: 15px; text: root.marked; }
+                            Rectangle { x: 0px; y: parent.height - 2px; height: 2px; width: parent.width; background: Palette.selection-background; }
+                        }
+                        input := TextInput {
+                            width: max(1px, content.visible-width - 4px); height: content.content-height;
+                            single-line: false; wrap: char-wrap;
+                            read-only: root.confirm-discard; font-size: 15px; line-height-factor: 1.2;
+                            page-height: content.visible-height;
+                            accessible-label: "第 " + root.number + " 行原文";
+                            color: Palette.foreground;
+                            selection-background-color: Palette.selection-background;
+                            selection-foreground-color: Palette.selection-foreground;
+                            edited => { root.error = ""; root.located = false; }
+                            cursor-position-changed(pos) => {
+                                if !root.dirty && root.precise && self.cursor-position-byte-offset == root.start {
+                                    root.mark-x = pos.x;
+                                    root.mark-y = pos.y;
+                                    root.located = true;
+                                }
+                                if pos.y + content.content-y < 0px || pos.y + content.content-y > content.visible-height - 24px {
+                                    content.content-y = clamp(content.visible-height / 2 - pos.y,
+                                        min(0px, content.visible-height - content.content-height), 0px);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.problem != "" && !root.dirty && !root.confirm-discard : ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                height: min(110px, explanation.preferred-height + 2px);
+                content-width: self.visible-width;
+                explanation := VerticalLayout {
+                    alignment: LayoutAlignment.start; spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: "需要确认"; font-weight: 600; color: Palette.foreground; }
+                        Text { text: root.problem; wrap: char-wrap; horizontal-stretch: 1; min-width: 0px; color: Palette.foreground; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: "修改建议"; font-weight: 600; color: Palette.foreground; }
+                        Text { text: root.suggestion; wrap: char-wrap; horizontal-stretch: 1; min-width: 0px; color: Palette.foreground; }
+                    }
+                }
+            }
+            if !root.dirty && (root.has-choice || root.needs-options) : HorizontalLayout {
+                alignment: LayoutAlignment.start; height: 32px; spacing: 6px;
+                if root.phrase != "" : Button { text: "只查引号里的文字"; enabled: !root.composing; clicked => { root.preview(root.phrase); } }
+                if root.literal != "" : Button { text: "连引号一起查"; enabled: !root.composing; clicked => { root.preview(root.literal); } }
+                if root.closing != "" : Button { text: "在末尾补上 )"; enabled: !root.composing; clicked => { root.preview(root.closing); } }
+                if root.needs-options : Button { text: "打开匹配选项"; enabled: !root.composing; clicked => { root.leave(false, true); } }
+            }
+            if root.dirty && root.has-choice && !root.confirm-discard : HorizontalLayout {
+                spacing: 12px; height: 56px;
+                Text { text: "修改前"; font-weight: 600; color: Palette.foreground; }
+                ScrollView {
+                    horizontal-stretch: 1; horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    Text { text: root.original; color: Palette.foreground; wrap: char-wrap; }
+                }
+            }
+            if root.error != "" && !root.confirm-discard : Text {
+                text: root.error; color: Palette.foreground; wrap: char-wrap;
+                accessible-live-region: polite;
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 8px;
+                Text {
+                    text: root.confirm-discard ? "放弃本行修改？" : root.dirty ? "应用后会重新检查" : "仅修改导入副本";
+                    color: Palette.foreground; min-width: 0px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1;
+                }
+                Button {
+                    text: root.confirm-discard ? "放弃修改" : "取消"; enabled: !root.composing;
+                    clicked => { if root.confirm-discard { root.leave(false, false); } else { root.cancel(); } }
+                }
+                Button {
+                    text: root.confirm-discard ? "继续编辑" : "应用到本行"; primary: true;
+                    enabled: root.dirty && !root.composing;
+                    clicked => { if root.confirm-discard { root.cancel(); } else { root.commit(); } }
+                    Tooltip { text: @markdown("应用到本行（Ctrl+Enter）"); }
+                }
+            }
+        }
+    }
+}

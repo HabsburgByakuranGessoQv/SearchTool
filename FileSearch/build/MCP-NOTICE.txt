@@ -1,0 +1,7 @@
+# MCP 适配器组件说明
+
+本目录包含 ModelContextProtocol.Core 2.3.0，采用 Apache License 2.0；许可证全文见本目录的 APACHE-2.0-LICENSE.txt。项目来源：https://github.com/modelcontextprotocol/csharp-sdk ，本地包声明的源码提交为 9a327829ef066c44a0d737c58bf3c7617d7c701c。
+
+Microsoft.Extensions.AI.Abstractions 10.11.0、Microsoft.Extensions.Logging.Abstractions 10.0.13 和 Microsoft.Extensions.DependencyInjection.Abstractions 10.0.13 采用 MIT 许可证，许可证全文见本目录的 MIT-LICENSE.txt。软件根目录的 DOTNET-LICENSE.txt 是 .NET 发行包的另行许可条款。
+
+此适配器通过本地标准输入输出与客户端通信。外部 AI 客户端可能将获得授权的结果发送至其服务；这不属于本软件本体的离线运行保证。

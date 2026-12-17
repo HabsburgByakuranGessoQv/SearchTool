@@ -1,0 +1,154 @@
+export component ResultColumnMenu inherits Rectangle {
+    in property <bool> available;
+    in property <bool> dark;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    in property <[string]> columns;
+    in property <[bool]> hidden-columns;
+    in property <int> density;
+    in property <bool> save-unavailable;
+    in property <bool> rule-available;
+    callback toggle-column(int);
+    callback choose-density(int);
+
+    private property <length> anchor-x;
+    private property <length> anchor-y;
+    private property <int> active: -1;
+    private property <int> sub-active: -1;
+    private property <bool> submenu: false;
+
+    function field(index: int) -> int { return index >= 10 ? index : (index == 5 ? 9 : (index > 5 ? index - 1 : index)); }
+    function enabled(index: int) -> bool { return index > 0 && (index != 5 || root.rule-available); }
+    function next-main(current: int, forward: bool) -> int {
+        let next = Math.mod(current - 1 + (forward ? 1 : root.columns.length - 1), root.columns.length) + 1;
+        if next == 5 && !root.rule-available { return Math.mod(next - 1 + (forward ? 1 : root.columns.length - 1), root.columns.length) + 1; }
+        return next;
+    }
+
+    public function open(x: length, y: length) {
+        if !root.available { return; }
+        root.anchor-x = x;
+        root.anchor-y = y;
+        root.active = -1;
+        root.sub-active = -1;
+        root.submenu = false;
+        popup.show();
+    }
+    changed available => { if !root.available && popup.is-open { popup.close(); } }
+
+    popup := PopupWindow {
+        width: root.submenu ? 322px : 145px;
+        height: 53px + root.columns.length * 35px;
+        x: clamp(root.anchor-x - root.absolute-position.x, -root.absolute-position.x,
+            root.viewport-width - root.absolute-position.x - self.width);
+        y: (root.anchor-y + self.height <= root.viewport-height ? root.anchor-y : max(0px, root.anchor-y - self.height)) - root.absolute-position.y;
+        close-policy: close-on-click-outside;
+        forward-focus: keyboard;
+        keyboard := FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape {
+                    if root.submenu { root.submenu = false; root.sub-active = -1; root.active = root.columns.length; }
+                    else { popup.close(); }
+                    return accept;
+                }
+                if event.text == Key.LeftArrow && root.submenu {
+                    root.submenu = false; root.sub-active = -1; root.active = root.columns.length; return accept;
+                }
+                if event.text == Key.RightArrow && root.active == root.columns.length {
+                    root.submenu = true; root.sub-active = 0; return accept;
+                }
+                if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                    if root.submenu {
+                        if event.text == Key.Home { root.sub-active = 0; }
+                        else if event.text == Key.End { root.sub-active = 2; }
+                        else if root.sub-active < 0 { root.sub-active = event.text == Key.DownArrow ? 0 : 2; }
+                        else { root.sub-active = Math.mod(root.sub-active + (event.text == Key.DownArrow ? 1 : 2), 3); }
+                    } else {
+                        if event.text == Key.Home { root.active = 1; }
+                        else if event.text == Key.End { root.active = root.columns.length; }
+                        else if root.active < 1 { root.active = event.text == Key.DownArrow ? 1 : root.columns.length; }
+                        else { root.active = root.next-main(root.active, event.text == Key.DownArrow); }
+                    }
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    if root.submenu && root.sub-active >= 0 { root.choose-density(root.sub-active); }
+                    else if root.active == root.columns.length { root.submenu = true; root.sub-active = 0; }
+                    else if root.active > 0 && root.active < root.columns.length && root.enabled(root.active) { root.toggle-column(root.field(root.active)); }
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                x: 0px; y: 0px; width: 145px; height: parent.height;
+                background: root.dark ? #252525 : #f9f9f9;
+                border-color: root.dark ? #444444 : #dddddd; border-width: 1px; border-radius: 6px;
+                accessible-role: groupbox; accessible-id: "searchtool-current-rule-menu"; accessible-label: "结果列菜单";
+                for caption[index] in root.columns : Rectangle {
+                    x: 3px; y: 3px + index * 35px; width: parent.width - 6px; height: 35px;
+                    background: root.enabled(index) && (mouse.has-hover || (!root.submenu && root.active == index)) ? (root.dark ? #363636 : #e8e8e8) : transparent;
+                    accessible-role: checkbox; accessible-id: "searchtool-result-column-menu-item";
+                    accessible-label: "显示" + caption + "列";
+                    accessible-enabled: root.enabled(index); accessible-checkable: true; accessible-checked: !root.hidden-columns[root.field(index)];
+                    accessible-action-default => { if root.enabled(index) { root.active = index; root.submenu = false; root.toggle-column(root.field(index)); } }
+                    forward-focus: row-focus;
+                    property <bool> selected: !root.submenu && root.active == index && root.enabled(index);
+                    changed selected => { if self.selected && popup.is-open { row-focus.focus(); } }
+                    row-focus := FocusScope { enabled: root.enabled(index); }
+                    mouse := TouchArea {
+                        enabled: root.enabled(index);
+                        changed has-hover => { if self.has-hover { root.active = index; root.submenu = false; root.sub-active = -1; } }
+                        clicked => { root.active = index; root.submenu = false; root.toggle-column(root.field(index)); }
+                    }
+                    Text { x: 10px; width: 18px; height: parent.height; text: root.hidden-columns[root.field(index)] ? "" : "✓"; font-family: "Segoe UI Symbol"; font-size: 14px; color: root.enabled(index) ? (root.dark ? #eeeeee : #222222) : #999999; vertical-alignment: center; accessible-role: none; }
+                    Text { x: 35px; width: parent.width - 40px; height: parent.height; text: caption; color: !root.enabled(index) ? #999999 : (root.dark ? #eeeeee : #222222); font-size: 13px; vertical-alignment: center; accessible-role: none; }
+                }
+                Rectangle { x: 4px; y: 4px + root.columns.length * 35px; width: parent.width - 8px; height: 1px; background: root.dark ? #444444 : #dddddd; }
+                density-row := Rectangle {
+                    x: 3px; y: 9px + root.columns.length * 35px; width: parent.width - 6px; height: 36px;
+                    background: density-mouse.has-hover || root.active == root.columns.length ? (root.dark ? #363636 : #e8e8e8) : transparent;
+                    accessible-role: button; accessible-id: "searchtool-current-rule-menu-item"; accessible-label: "列表密度";
+                    accessible-description: "只改变列表呈现；片段按可见项目读取。";
+                    Tooltip { text: @markdown("只改变列表呈现；片段按可见项目读取。"); }
+                    accessible-action-default => { root.active = root.columns.length; root.submenu = true; root.sub-active = 0; }
+                    forward-focus: density-focus;
+                    property <bool> selected: !root.submenu && root.active == root.columns.length;
+                    changed selected => { if self.selected && popup.is-open { density-focus.focus(); } }
+                    density-focus := FocusScope {}
+                    density-mouse := TouchArea {
+                        changed has-hover => { if self.has-hover { root.active = root.columns.length; root.submenu = true; root.sub-active = -1; } }
+                        clicked => { root.active = root.columns.length; root.submenu = true; root.sub-active = -1; }
+                    }
+                    Text { x: 35px; width: parent.width - 42px; height: parent.height; text: "列表密度"; color: root.dark ? #eeeeee : #222222; font-size: 13px; vertical-alignment: center; accessible-role: none; }
+                    Text { x: parent.width - 18px; width: 14px; height: parent.height; text: "›"; color: root.dark ? #eeeeee : #222222; vertical-alignment: center; accessible-role: none; }
+                }
+            }
+            if root.submenu : Rectangle {
+                x: 145px; y: root.columns.length * 35px - 60px; width: 177px; height: 108px;
+                background: root.dark ? #252525 : #f9f9f9; border-width: 1px; border-color: root.dark ? #444444 : #dddddd; border-radius: 6px;
+                accessible-role: groupbox; accessible-id: "searchtool-current-rule-menu"; accessible-label: "列表密度";
+                for caption[index] in ["紧凑文件列表", "显示正文开头片段", "显示命中摘录"] : density-choice := Rectangle {
+                    x: 3px; y: 2px + index * 35px; width: parent.width - 6px; height: 35px;
+                    background: pointer.has-hover || root.sub-active == index ? (root.dark ? #363636 : #e8e8e8) : transparent;
+                    accessible-role: checkbox; accessible-id: "searchtool-result-column-menu-item"; accessible-label: caption;
+                    accessible-checkable: true; accessible-checked: root.density == index;
+                    accessible-description: root.save-unavailable ? "本次可以切换，设置暂时无法保存；重新打开后请核对。"
+                        : index == 1 ? "只读取可见项目的正文开头。"
+                        : index == 2 ? "只读取可见项目；确认命中位置时可能需要重新读取文件。" : "";
+                    if density-choice.accessible-description != "" : Tooltip { Text { text: density-choice.accessible-description; } }
+                    accessible-action-default => { root.sub-active = index; root.choose-density(index); }
+                    forward-focus: submenu-row-focus;
+                    property <bool> selected: root.submenu && root.sub-active == index;
+                    changed selected => { if self.selected && popup.is-open { submenu-row-focus.focus(); } }
+                    submenu-row-focus := FocusScope {}
+                    pointer := TouchArea {
+                        changed has-hover => { if self.has-hover { root.sub-active = index; } }
+                        clicked => { root.sub-active = index; root.choose-density(index); }
+                    }
+                    Text { x: 10px; width: 18px; height: parent.height; text: root.density == index ? "✓" : ""; font-family: "Segoe UI Symbol"; font-size: 14px; color: root.dark ? #eeeeee : #222222; vertical-alignment: center; accessible-role: none; }
+                    Text { x: 35px; width: parent.width - 40px; height: parent.height; text: caption; color: root.dark ? #eeeeee : #222222; font-size: 13px; vertical-alignment: center; accessible-role: none; }
+                }
+            }
+        }
+    }
+}

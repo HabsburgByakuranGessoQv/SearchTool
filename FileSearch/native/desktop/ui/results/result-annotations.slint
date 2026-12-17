@@ -1,0 +1,198 @@
+import { Button, CheckBox, ComboBox, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct ResultAnnotationRow {
+    key: string,
+    label: string,
+    mark: string,
+    summary: string,
+    note: string,
+    revision: string,
+}
+
+component AnnotationCells inherits Rectangle {
+    in property <length> stretch-column;
+    in property <color> ink;
+    in property <int> weight: 400;
+    in property <string> label;
+    in property <string> mark;
+    in property <string> summary;
+    in property <string> revision;
+
+    Text { text: root.label; x: 4px; width: root.stretch-column - 8px; height: 100%; color: root.ink; font-weight: root.weight; overflow: elide; vertical-alignment: center; }
+    Text { text: root.mark; x: root.stretch-column + 4px; width: 92px; height: 100%; color: root.ink; font-weight: root.weight; overflow: elide; vertical-alignment: center; }
+    Text { text: root.summary; x: root.stretch-column + 104px; width: root.stretch-column - 8px; height: 100%; color: root.ink; font-weight: root.weight; overflow: elide; vertical-alignment: center; }
+    Text { text: root.revision; x: 2 * root.stretch-column + 104px; width: 57px; height: 100%; color: root.ink; font-weight: root.weight; overflow: elide; vertical-alignment: center; }
+    @children
+}
+
+export component ResultAnnotationWindow inherits Window {
+    title: "标记与备注";
+    preferred-width: 824px; preferred-height: 641px;
+    min-width: 624px; min-height: 481px;
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    background: root.dark ? #1c2533 : #f0f3f6;
+
+    in property <string> ui-font;
+    in property <bool> dark;
+    in property <[ResultAnnotationRow]> rows;
+    in property <string> scope;
+    in-out property <string> notice;
+    in property <bool> can-save;
+    in property <bool> can-reload;
+    in property <bool> can-undo;
+    in property <bool> pending;
+    in property <bool> working;
+    in-out property <bool> closing;
+    in-out property <bool> asking;
+    in-out property <int> mark-choice;
+    in-out property <bool> replace-note;
+    in-out property <string> draft;
+    private property <string> accepted-note;
+    out property <bool> dirty: root.mark-choice > 0 || root.replace-note || root.draft != "";
+    private property <bool> free: !root.working && !root.closing && !root.asking;
+    private property <color> ink: root.dark ? #edf2fa : #172637;
+    private property <color> muted: root.dark ? #c6d2e1 : #40516a;
+    private property <color> panel: root.dark ? #263449 : #ffffff;
+    private property <color> border: root.dark ? #485b74 : #cbd7e6;
+    private property <color> header: root.dark ? #30425c : #e7eef7;
+    private property <color> selected: root.dark ? #275587 : #e3edf9;
+    private property <int> active-row: 0;
+    private property <string> current-key;
+    private property <length> scrollbar-space: root.rows.length * 30px > list.visible-height ? 14px : 0px;
+    private property <length> stretch-column: (list.visible-width - root.scrollbar-space - 165px) / 2;
+
+    callback action(int);
+    callback dismiss();
+    callback edit-note(string, string);
+
+    public function initialize() {
+        root.active-row = 0; root.current-key = "";
+        root.reset-draft();
+        detail-scroll.content-y = 0px;
+        grid-focus.focus();
+    }
+    public function reset-draft() {
+        root.mark-choice = 0; root.replace-note = false; root.draft = ""; root.accepted-note = "";
+    }
+    public function accept-note(value: string, caret: int) {
+        root.accepted-note = value;
+        if caret >= 0 {
+            root.draft = value;
+            note-input.set-selection-offsets(caret, caret);
+        }
+    }
+    public function restore-row(index: int) {
+        root.active-row = index;
+        root.current-key = root.rows.length > index ? root.rows[index].key : "";
+    }
+    out property <string> selected-key: root.current-key;
+
+    VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        padding: 12px; padding-bottom: actions.wrapped ? 15px : 12px; spacing: 5px;
+        Text { text: "标记与备注"; color: root.ink; font-size: 15px; font-weight: 700; }
+        Text {
+            text: "标记绑定本次选定的扫描记录，不代表源文件现在未变化，也不替代匹配、计数或读取结论。";
+            color: root.muted; font-size: 12px; wrap: word-wrap;
+        }
+        Text { text: root.scope; color: root.ink; wrap: word-wrap; }
+        Rectangle {
+            min-height: 98px; vertical-stretch: 1; background: root.panel;
+            border-width: 1px; border-color: root.border; border-radius: 3px;
+            VerticalLayout {
+                padding: 1px; spacing: 0px;
+                AnnotationCells {
+                    height: 27px; background: root.header;
+                    stretch-column: root.stretch-column; ink: root.ink; weight: 600;
+                    label: "固定项目 / 历史标识"; mark: "记录标记"; summary: "备注（选中查看全文）"; revision: "修订";
+                }
+                grid-focus := FocusScope {
+                    vertical-stretch: 1;
+                    key-pressed(event) => {
+                        if root.rows.length > 0 && (event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End) {
+                            let index = event.text == Key.Home ? 0 : event.text == Key.End ? root.rows.length - 1 :
+                                clamp(root.active-row + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1);
+                            root.restore-row(index);
+                            let start = index * 30px;
+                            if start < -list.content-y { list.content-y = -start; }
+                            else if start + 30px > -list.content-y + list.visible-height { list.content-y = list.visible-height - start - 30px; }
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    list := ListView {
+                        accessible-label: "本批固定扫描记录";
+                        horizontal-scrollbar-policy: always-off;
+                        for item[index] in root.rows : AnnotationCells {
+                            height: 30px; background: root.active-row == index ? root.selected : root.panel;
+                            stretch-column: root.stretch-column; ink: root.ink;
+                            label: item.label; mark: item.mark; summary: item.summary; revision: item.revision;
+                            accessible-role: list-item; accessible-label: item.label + "，" + item.mark + "，修订 " + item.revision;
+                            accessible-item-index: index; accessible-item-selectable: true; accessible-item-selected: root.active-row == index;
+                            accessible-action-default => { root.restore-row(index); grid-focus.focus(); }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: root.border; }
+                            TouchArea { clicked => { root.restore-row(index); grid-focus.focus(); } }
+                        }
+                    }
+                }
+            }
+        }
+        detail-scroll := ScrollView {
+            vertical-stretch: 1.2; min-height: 115px;
+            accessible-role: groupbox;
+            accessible-label: "当前记录与本批修改";
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                padding: 1px; spacing: 6px;
+                Text { text: "所选记录的完整备注 / 待确认修改"; color: root.ink; }
+                TextEdit {
+                    accessible-label: "当前所选项目的完整备注"; height: 64px; read-only: true;
+                    text: root.rows.length > root.active-row ? root.rows[root.active-row].label + "\n" + root.rows[root.active-row].note : "";
+                }
+                Text { text: "修改标记"; color: root.ink; }
+                ComboBox {
+                    accessible-label: "修改本批处理标记";
+                    model: ["保留各自标记", "未标记", "待处理", "已查看", "不相关"];
+                    current-index <=> root.mark-choice;
+                    enabled: root.free && root.can-save;
+                }
+                CheckBox {
+                    text: "替换所选项目的备注（留空清除）";
+                    enabled: root.free && root.can-save;
+                    checked <=> root.replace-note;
+                }
+                note-input := TextEdit {
+                    accessible-label: "本批替换备注，最多 4096 个字符"; height: 74px;
+                    enabled: root.free && root.can-save && root.replace-note;
+                    text <=> root.draft;
+                    read-only: !root.free || !root.can-save || !root.replace-note;
+                    edited(value) => { root.edit-note(root.accepted-note, value); }
+                }
+                Text {
+                    text: "不勾选替换备注时，每条原备注保持不变。多选时，勾选后使用同一备注覆盖本批所有项目。";
+                    color: root.muted; wrap: word-wrap;
+                }
+            }
+        }
+        Rectangle { height: 1px; background: root.border; }
+        Text { text: root.notice; color: root.ink; wrap: word-wrap; accessible-live-region: polite; }
+        actions := Rectangle {
+            height: self.wrapped ? 70px : 32px;
+            private property <bool> wrapped: self.width < 618px;
+            private property <length> start: self.width - (self.wrapped ? 533px : 612px);
+            Button { text: "重新读取"; x: actions.start; y: 0px; width: 76px; height: 32px; enabled: root.free && root.can-reload; clicked => { root.action(1); } }
+            Button { text: "撤销本批"; x: actions.start + 82px; y: 0px; width: 76px; height: 32px; enabled: root.free && root.can-undo; clicked => { root.action(3); } }
+            Button { text: "查询原批回执"; x: actions.start + 164px; y: 0px; width: 98px; height: 32px; enabled: root.free && root.pending; clicked => { root.action(4); } }
+            Button { text: "同一批次重试"; x: actions.start + 268px; y: 0px; width: 98px; height: 32px; enabled: root.free && root.pending; clicked => { root.action(5); } }
+            Button { text: "停止等待"; x: actions.start + 372px; y: 0px; width: 76px; height: 32px; enabled: root.working && !root.closing; clicked => { root.action(6); } }
+            Button { text: "关闭"; x: actions.start + 454px; y: 0px; width: 76px; height: 32px; enabled: !root.closing && !root.asking; clicked => { root.dismiss(); } }
+            Button {
+                text: "保存本批"; x: actions.start + (actions.wrapped ? 0px : 536px); y: actions.wrapped ? 38px : 0px;
+                width: 76px; height: 32px;
+                enabled: root.free && root.can-save && (root.mark-choice > 0 || root.replace-note);
+                clicked => { root.action(2); }
+            }
+        }
+    }
+}

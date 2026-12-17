@@ -1,0 +1,147 @@
+import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+export component ScanResourceWindow inherits Window {
+    title: "扫描占用";
+    preferred-width: 404px;
+    preferred-height: 321px;
+    min-width: 324px;
+    min-height: 221px;
+    in property <string> ui-font;
+    in property <bool> dark;
+    default-font-family: root.ui-font;
+    in-out property <bool> cpu-limited;
+    in-out property <bool> read-limited;
+    in-out property <string> cpu-value;
+    in-out property <string> read-value;
+    in property <string> error;
+    callback limit-input(string, int) -> string;
+    callback confirm();
+    callback cancel();
+
+    private property <color> ink: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #405570;
+    private property <color> line: root.dark ? #3b4656 : #d7e1ed;
+    background: root.dark ? #192330 : #f2f5f8;
+
+    public function focus-first() {
+        editor.content-y = 0px;
+        cpu-enabled.focus();
+    }
+
+    public function focus-invalid(cpu: bool) {
+        editor.content-y = cpu ? 0px : min(0px, editor.visible-height - fields.height);
+        if cpu {
+            cpu-input.focus();
+            cpu-input.select-all();
+        } else {
+            read-input.focus();
+            read-input.select-all();
+        }
+    }
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return { root.confirm(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            padding-bottom: 15px;
+            spacing: 4px;
+            Text {
+                text: "扫描占用"; height: 19px;
+                font-size: 16px; font-weight: 650; color: root.ink; vertical-alignment: center;
+            }
+            Text {
+                text: "仅调整新开始的查找，不改变正在运行的任务。";
+                color: root.muted; wrap: word-wrap;
+            }
+            editor := ScrollView {
+                min-height: 0px;
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: fields.preferred-height;
+                fields := VerticalLayout {
+                    width: editor.visible-width; height: self.preferred-height;
+                    padding-top: 13px; padding-left: 8px; padding-right: 8px;
+                    HorizontalLayout {
+                        height: 32px;
+                        cpu-enabled := CheckBox {
+                            width: 147px; text: "设置处理器用量上限";
+                            checked <=> root.cpu-limited;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 9px; }
+                    HorizontalLayout {
+                        padding-left: 21px; spacing: 3px; height: 32px;
+                        cpu-input := LineEdit {
+                            width: 70px; text <=> root.cpu-value; enabled: root.cpu-limited;
+                            accessible-label: "处理器用量百分比";
+                            accessible-description: "10到100之间的整数";
+                            Tooltip { text: @markdown("10到100之间的整数"); }
+                            edited(value) => {
+                                let limited = root.limit-input(value, 3);
+                                if limited != value { self.text = limited; }
+                            }
+                            accepted => { root.confirm(); }
+                        }
+                        Text { text: "%"; color: root.ink; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 21px; }
+                    HorizontalLayout {
+                        height: 32px;
+                        CheckBox {
+                            width: 134px; text: "设置读取速度上限";
+                            checked <=> root.read-limited;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 9px; }
+                    HorizontalLayout {
+                        padding-left: 21px; spacing: 3px; height: 32px;
+                        read-input := LineEdit {
+                            width: 70px; text <=> root.read-value; enabled: root.read-limited;
+                            accessible-label: "每秒读取上限";
+                            accessible-description: "1到1024之间的整数";
+                            Tooltip { text: @markdown("1到1024之间的整数"); }
+                            edited(value) => {
+                                let limited = root.limit-input(value, 4);
+                                if limited != value { self.text = limited; }
+                            }
+                            accepted => { root.confirm(); }
+                        }
+                        Text { text: "MB/s"; color: root.ink; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 15px; }
+                    Text {
+                        text: "不勾选时不限制。对接下来开始的扫描生效。";
+                        font-size: 12px; color: root.muted; wrap: word-wrap;
+                    }
+                }
+            }
+            if root.error != "" : Text {
+                text: root.error;
+                color: root.dark ? #ff9b8f : #a32d21;
+                wrap: word-wrap;
+                accessible-role: text; accessible-label: self.text;
+            }
+            Rectangle { height: 1px; background: root.line; }
+            HorizontalLayout {
+                height: 32px;
+                padding-right: 3px;
+                spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "取消"; width: 76px; clicked => { root.cancel(); } }
+                Button { text: "确定"; width: 76px; primary: true; clicked => { root.confirm(); } }
+            }
+        }
+    }
+}
+

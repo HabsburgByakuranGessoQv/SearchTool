@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Search.Contracts/Search.Contracts.csproj" />
+    <InternalsVisibleTo Include="Search.Infrastructure" />
+    <InternalsVisibleTo Include="Search.Worker" />
+  </ItemGroup>
+</Project>

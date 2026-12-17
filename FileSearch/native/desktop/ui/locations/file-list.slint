@@ -1,0 +1,270 @@
+import { WordListDisclosure } from "../rules/rule-wordlist-editor.slint";
+import { Button, CheckBox, ComboBox, LineEdit, TextEdit, ScrollView, ListView, Palette } from "std-widgets.slint";
+export struct ListSourceOptions {
+    path: string, saved: bool, encoding: int, saved-encoding: int, wildcards: bool, all: bool, quotes: bool,
+    line: int, gap: string, profile: int, expanded: bool,
+}
+component LegacyListOptions inherits VerticalLayout {
+    in-out property <ListSourceOptions> settings;
+    callback modified();
+    callback read-settings();
+    in property <bool> outer;
+    in property <bool> requested;
+    in property <bool> focus-line;
+    callback reveal(length);
+    spacing: 4px;
+    WordListDisclosure {
+        height: 40px; caption: root.outer ? "组合条件的旧版设置" : "旧版匹配设置"; expanded <=> root.settings.expanded;
+        ink: Palette.foreground; line: Palette.foreground.transparentize(0.8);
+        panel: Palette.background; highlight: Palette.foreground.transparentize(0.92);
+    }
+    if root.settings.expanded : VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 5px;
+            Text { text: "旧版相似方式"; vertical-alignment: center; }
+            ComboBox {
+                accessible-label: "旧版相似方式";
+                Tooltip { text: @markdown("可读取原软件的相似方式、词距、长行及引号设置；请与原软件实际使用的设置核对。"); }
+                model: ["未指定","较严格（原设置 0）","适中（原设置 1）","较宽松（原设置 2）"];
+                current-index <=> root.settings.profile; selected => { root.modified(); }
+            }
+            Button { text: "读取旧设置"; clicked => { root.read-settings(); } }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            Text { text: "旧词距"; vertical-alignment: center; }
+            gap-input := LineEdit {
+                width: 68px; accessible-label: "旧词表未注明时的词距";
+                Tooltip { text: @markdown("仅用于未写距离的旧词距条件。沿用旧软件默认值时填 100，改过时填原值。"); }
+                text <=> root.settings.gap; edited => { root.modified(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        line-input := ComboBox {
+            accessible-label: "旧词表长行处理";
+            model: ["长行按原文查找","按旧版切分（8,192 字符）","按旧版切分（20,480 字符）"];
+            Tooltip { text: @markdown("用于旧词表中的词内可变文字。请选择原软件的长行设置。"); }
+            current-index <=> root.settings.line;
+            selected => { root.modified(); }
+        }
+        Timer {
+            interval: 16ms; running: root.requested;
+            triggered => {
+                if root.focus-line { line-input.focus(); } else { gap-input.focus(); }
+                root.reveal(root.absolute-position.y);
+            }
+        }
+    }
+}
+
+export component FileListWindow inherits Window {
+    preferred-width: 784px; preferred-height: 721px;
+    min-width: 380px; min-height: 320px;
+    title: root.editing ? "编辑已保存的词表组合" : "添加词表条件";
+    in property <bool> editing;
+    in property <bool> exact: true;
+    in property <[string]> all-saved;
+    in-out property <string> rule-name: "词表组合";
+    in-out property <string> expression;
+    in-out property <ListSourceOptions> outer;
+    in-out property <[ListSourceOptions]> sources;
+    in property <[string]> paths;
+    in property <[string]> captions;
+    in property <[string]> source-paths;
+    in property <[string]> saved-paths;
+    in-out property <int> saved-choice;
+    in property <bool> can-restore;
+    in property <bool> has-base;
+    in property <bool> includes-new;
+    in property <bool> busy;
+    in property <bool> writing;
+    in property <bool> pending;
+    in-out property <bool> dirty;
+    in-out property <bool> reread;
+    in-out property <bool> confirmed;
+    in-out property <bool> advanced;
+    in-out property <int> selected: -1;
+    in-out property <int> relation;
+    in property <[bool]> joins;
+    public function select-source(index:int) {
+        if index < -1 || index >= root.joins.length { return; }
+        root.selected = index;
+        if index > 0 || (index == 0 && root.has-base) {
+            root.relation = root.joins[index] ? 1 : 0;
+        }
+    }
+    in-out property <string> preview;
+    in-out property <string> message;
+    in-out property <bool> checked-paths;
+    in-out property <int> generation;
+    callback change(string);
+    callback act(string);
+    callback dismiss();
+    callback reset-selection();
+    callback read-mode-changed();
+    private property <bool> details-open;
+    private property <int> error-index: -1;
+    private property <bool> focus-line;
+    public function reveal-setting(index:int,line:bool) {
+        root.focus-line = line;
+        root.error-index = index;
+    }
+    function show-setting(top:length) {
+        root.error-index = -1;
+        area.content-y = clamp(area.content-y + area.absolute-position.y - top,min(0px,area.visible-height - area.content-height),0px);
+    }
+    public function focus-name() { name-input.focus(); }
+    public function reset-view() { root.error-index = -1; root.details-open = false; area.content-y = 0px; }
+    public function invalidate(discover: bool) {
+        root.generation += 1;
+        root.dirty = true;
+        root.preview = "";
+        root.confirmed = false;
+        root.message = discover ? "条件已变化，请重新核对来源。" : "选项已变化，请重新确认并预览。";
+        if discover { root.checked-paths = false; }
+    }
+    private property <bool> editable: !root.busy && !root.pending;
+    forward-focus: dialog-keys;
+    dialog-keys := FocusScope {
+        forward-focus: name-input;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 14px; spacing: 7px;
+            area := ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    x: 0px; width: area.visible-width - 12px; spacing: 6px; alignment: start;
+                    Text { text: root.editing ? "可调整词表设置和组合关系；新增词表会在确认后读取。" : "添加词表后，先核对来源，再预览并保存。"; wrap: word-wrap; }
+                    Text { text: root.editing ? "当前规则名称（保留）" : "新规则名称"; }
+                    name-input := LineEdit {
+                        accessible-label: "词表组合规则名称"; text <=> root.rule-name; read-only: root.editing;
+                        enabled: root.editable; edited => { root.dirty = true; }
+                    }
+                    Rectangle {
+                        height: remove-actions.y + 32px;
+                        add-actions := HorizontalLayout {
+                            x: 0px; y: 0px; height: 32px; width: self.preferred-width; spacing: 6px;
+                            Button { text: "添加词表…"; Tooltip { text: @markdown("按所选关系把词表加入现有条件。"); } enabled: root.editable && root.paths.length < 16; clicked => { root.change("add"); } }
+                            ComboBox {
+                                accessible-label: "新增词表与已有条件的关系"; width: 180px;
+                                model: ["与已有条件任一满足", "与已有条件都满足"]; current-index <=> root.relation;
+                                enabled: root.editable;
+                            }
+                        }
+                        move-actions := HorizontalLayout {
+                            private property <length> after: add-actions.x + add-actions.width + 6px;
+                            x: self.after + self.width <= parent.width ? self.after : 0px;
+                            y: add-actions.y + (self.x == 0px ? 38px : 0px);
+                            height: 32px; width: self.preferred-width;
+                            Button { text: "修改所选关系"; Tooltip { text: @markdown("使用左侧关系修改选中词表与前面条件的组合方式。"); } enabled: root.editable && (root.selected > 0 || (root.has-base && root.selected == 0)); clicked => { root.change("relation"); } }
+                            Button { text: "上移"; Tooltip { text: @markdown("调整词表顺序；关系保留在原位置，请重新核对。"); } enabled: root.editable && root.selected > 0; clicked => { root.change("up"); } }
+                            Button { text: "下移"; Tooltip { text: @markdown("调整词表顺序；关系保留在原位置，请重新核对。"); } enabled: root.editable && root.selected >= 0 && root.selected + 1 < root.paths.length; clicked => { root.change("down"); } }
+                        }
+                        remove-actions := HorizontalLayout {
+                            private property <length> after: move-actions.x + move-actions.width + 0px;
+                            x: self.after + self.width <= parent.width ? self.after : 0px;
+                            y: move-actions.y + (self.x == 0px ? 38px : 0px);
+                            height: 32px; width: self.preferred-width;
+                            Button { text: "移除所选"; enabled: root.editable && root.selected >= 0; clicked => { root.change("remove"); } }
+                            Button { text: "恢复最近移除"; Tooltip { text: @markdown("词表组合最多包含 16 份词表。"); } enabled: root.editable && root.can-restore; clicked => { root.change("restore"); } }
+                        }
+                    }
+                    if root.has-base : Text {
+                        text: "已设置高级组合；新增词表会与该条件组合。"; wrap: word-wrap;
+                    }
+                    if root.paths.length > 0 : path-focus := FocusScope {
+                        property <int> current: root.selected;
+                        changed current => { if root.selected >= 0 { source-list.ensure-row-visible(root.selected, ScrollBehavior.instant); } }
+                        height: min(120px, root.paths.length * 30px);
+                        key-pressed(e) => {
+                            if root.editable && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                                let next = clamp(root.selected + (e.text == Key.UpArrow ? -1 : 1), 0, root.paths.length - 1);
+                                if next != root.selected { root.select-source(next); }
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        source-list := ListView {
+                            accessible-role: list; accessible-label: "已添加的词表";
+                            for path[i] in root.paths : Rectangle {
+                                height: 30px; background: root.selected == i ? Palette.selection-background : transparent;
+                                accessible-role: list-item; accessible-label: path; accessible-item-selected: root.selected == i;
+                                Text { x: 5px; width: parent.width - 10px; horizontal-alignment: left; text: root.captions[i]; overflow: elide; color: root.selected == i ? Palette.selection-foreground : Palette.foreground; }
+                                TouchArea { enabled: root.editable; clicked => { if root.selected != i { root.select-source(i); } path-focus.focus(); } }
+                                Tooltip { Text { text: root.source-paths[i]; } }
+                            }
+                        }
+                    }
+                    if root.saved-paths.length > 0 : HorizontalLayout {
+                        ComboBox { accessible-label: "可重新加入的已保存词表"; model: root.saved-paths; current-index <=> root.saved-choice; enabled: root.editable; }
+                        Button { text: "重新加入所选词表"; enabled: root.editable; clicked => { root.change("saved"); } }
+                    }
+                    WordListDisclosure {
+                        height: 40px; caption: "高级组合"; expanded <=> root.advanced;
+                        ink: Palette.foreground; line: Palette.foreground.transparentize(0.8);
+                        panel: Palette.background; highlight: Palette.foreground.transparentize(0.92);
+                    }
+                    if root.advanced : VerticalLayout {
+                        spacing: 4px;
+                        TextEdit { height: 85px; text <=> root.expression; accessible-label: "词表组合的高级条件"; enabled: root.editable;
+                            edited => { root.reset-selection(); root.invalidate(true); } }
+                        CheckBox { text: "外层表达式启用已支持的可变文字"; checked <=> root.outer.wildcards; enabled: root.editable; toggled => { root.invalidate(true); } }
+                        if root.editable : LegacyListOptions { settings <=> root.outer; outer: true; requested: root.error-index == 0; focus-line: root.focus-line; reveal(top) => { root.show-setting(top); } read-settings => { root.act("legacy:outer"); } modified => { root.invalidate(true); } }
+                    }
+                    if root.checked-paths : VerticalLayout {
+                        spacing: 8px;
+                        for row[i] in root.sources : VerticalLayout {
+                            spacing: 4px;
+                            TextEdit { text: row.path; read-only: true; wrap: char-wrap;
+                                accessible-label: row.path; min-height: 38px; max-height: 110px; }
+                            ComboBox { model: ["自动识别","UTF-8","Unicode（小端）","Unicode（大端）","UTF-32（小端）","UTF-32（大端）","中文编码"];
+                                current-index <=> row.encoding; enabled: root.editable && (!row.saved || root.reread); selected => { root.invalidate(false); } }
+                            CheckBox { text: "本词表启用已支持的可变文字"; checked <=> row.wildcards; enabled: root.editable; toggled => { root.invalidate(false); } }
+                            CheckBox { text: "要求每一行成立（不选为任一行）"; checked <=> row.all; enabled: root.editable; toggled => { root.invalidate(false); } }
+                            CheckBox { text: "明确规范化样式引号"; checked <=> row.quotes; enabled: root.editable; toggled => { root.invalidate(false); } }
+                            if root.editable : LegacyListOptions { settings <=> row; requested: root.error-index == i + 1; focus-line: root.focus-line; reveal(top) => { root.show-setting(top); } read-settings => { root.act("legacy:" + i); } modified => { root.invalidate(false); } }
+                            if row.saved : Text { text: root.reread ? "将重新读取原词表" : "使用已保存的词表内容"; }
+                        }
+                    }
+                    if root.editing : CheckBox { text: "重新读取原词表"; Tooltip { text: @markdown("读取下方全部词表的当前内容；确认保存后用于新的搜索。"); } checked <=> root.reread; enabled: root.editable; toggled => { root.read-mode-changed(); } }
+                    if root.checked-paths : CheckBox { text: !root.editing ? "我已核对下列全部路径和选项，同意读取这些本机词表" :
+                                root.reread ? "我已核对全部路径，同意重新读取这些词表" :
+                                root.includes-new ? "我已核对全部词表，同意读取新增词表" : "我已核对本次使用的保存来源（不会读取磁盘）";
+                            checked <=> root.confirmed; enabled: root.editable; }
+                    Text { text: root.message; wrap: word-wrap; accessible-live-region: polite; }
+                    WordListDisclosure {
+                        height: 40px; caption: "查看详细条件"; expanded <=> root.details-open;
+                        ink: Palette.foreground; line: Palette.foreground.transparentize(0.8);
+                        panel: Palette.background; highlight: Palette.foreground.transparentize(0.92);
+                    }
+                    if root.details-open : TextEdit { read-only: true; text: root.preview; height: 160px; accessible-label: "词表组合条件预览"; }
+                }
+            }
+            Rectangle {
+                property <bool> stacked: self.width < first.preferred-width + last.preferred-width + 4px;
+                height: self.stacked ? 70px : 32px;
+                first := HorizontalLayout {
+                    x: 0px; y: 0px; height: 32px; width: parent.stacked ? parent.width : self.preferred-width;
+                    spacing: 4px;
+                Button { text: root.editing ? "1. 核对已保存词表" : "核对词表"; enabled: root.editable; clicked => { root.act("discover"); } }
+                Button { text: !root.editing ? "读取并预览" : root.reread ? "2. 读取当前词表并预览" : root.includes-new ? "2. 读取新增词表并预览" : "2. 预览已保存内容";
+                    enabled: root.editable && root.confirmed && root.checked-paths; clicked => { root.act("prepare"); } }
+            }
+                last := HorizontalLayout {
+                    x: parent.stacked ? 0px : first.width + 4px;
+                    y: parent.stacked ? 38px : 0px;
+                    width: parent.width - self.x; height: 32px; spacing: 4px;
+                Button { text: root.editing ? "3. 确认替换当前正文" : "保存规则集"; enabled: root.editable && root.confirmed && root.preview != ""; clicked => { root.act("save"); } }
+                if root.pending : Button { text: "核对保存结果"; enabled: !root.busy; clicked => { root.act("observe"); } }
+                Button { text: root.busy && !root.writing ? "取消读取" : "关闭"; enabled: !root.writing; clicked => { root.dismiss(); } }
+                Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+    }
+}

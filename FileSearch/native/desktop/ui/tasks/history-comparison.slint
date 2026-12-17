@@ -1,0 +1,289 @@
+import { Button, CheckBox, ComboBox, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct ComparisonRow {
+    change: string,
+    confirmation: string,
+    path: string,
+    reason: string,
+    earlier: string,
+    later: string,
+}
+
+export struct ComparisonText {
+    text: string,
+    status: string,
+    first: bool,
+    previous: bool,
+    next: bool,
+    reload: bool,
+}
+
+component ObservationButton inherits Button {
+    callback reveal(length, length);
+    changed has-focus => { if self.has-focus { self.reveal(self.absolute-position.y, self.height); } }
+}
+
+component ComparisonObservation inherits VerticalLayout {
+    in property <string> heading;
+    in property <string> detail;
+    in property <string> reason;
+    in property <color> ink;
+    in property <ComparisonText> preview;
+    in property <bool> usable;
+    callback command(int);
+    callback reveal(length, length);
+    spacing: 4px;
+    padding: 3px;
+    private property <length> text-space: max(0px, self.height - title.preferred-height - commands.preferred-height
+        - 4 * self.spacing - 2 * self.padding - 44px);
+    title := Text { text: root.heading; color: root.ink; font-weight: 600; height: self.preferred-height; }
+    metadata := ScrollView {
+        vertical-stretch: 0;
+        min-height: 0px;
+        preferred-height: min(details.preferred-height, max(0px, root.text-space - min(18px, notice.preferred-height)));
+        max-height: self.preferred-height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: details.preferred-height;
+        details := Text {
+            x: 0px; y: 0px; width: metadata.content-width; height: self.preferred-height;
+            text: root.detail; color: root.ink; wrap: word-wrap; accessible-description: root.reason;
+            Tooltip { Text { text: root.reason; width: 360px; wrap: word-wrap; } }
+        }
+    }
+    commands := HorizontalLayout {
+        spacing: 4px;
+        ObservationButton { text: "开头"; enabled: root.usable && root.preview.first; clicked => { root.command(0); } reveal(y, height) => { root.reveal(y, height); } }
+        ObservationButton { text: "前段"; enabled: root.usable && root.preview.previous; clicked => { root.command(1); } reveal(y, height) => { root.reveal(y, height); } }
+        ObservationButton { text: "后段"; enabled: root.usable && root.preview.next; clicked => { root.command(2); } reveal(y, height) => { root.reveal(y, height); } }
+        ObservationButton { text: "重读"; enabled: root.usable && root.preview.reload; clicked => { root.command(3); } reveal(y, height) => { root.reveal(y, height); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    source-status := ScrollView {
+        vertical-stretch: 0;
+        min-height: 0px;
+        preferred-height: min(notice.preferred-height, max(0px, root.text-space - metadata.preferred-height));
+        max-height: self.preferred-height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: notice.preferred-height;
+        notice := Text {
+            x: 0px; y: 0px; width: source-status.content-width; height: self.preferred-height;
+            text: root.preview.status; color: root.ink; wrap: word-wrap;
+            accessible-label: root.heading + "来源状态"; accessible-live-region: polite;
+        }
+    }
+    TextEdit {
+        text: root.preview.text; read-only: true; accessible-label: root.heading + "核对文字";
+        font-family: "Consolas"; vertical-stretch: 1; min-height: 0px;
+        changed text => { self.content-y = 0px; }
+        changed has-focus => { if self.has-focus { root.reveal(self.absolute-position.y, self.height); } }
+    }
+    changed detail => { metadata.content-y = 0px; source-status.content-y = 0px; }
+}
+
+export component HistoryComparison inherits Rectangle {
+    in property <color> ink;
+    in property <color> line;
+    in property <color> panel;
+    in property <color> selection;
+    in property <color> accent;
+    in property <string> summary;
+    in property <string> status;
+    in property <[ComparisonRow]> rows;
+    in property <bool> first;
+    in property <bool> previous;
+    in property <bool> next;
+    in property <bool> usable;
+    in property <bool> closing;
+    in property <ComparisonText> earlier;
+    in property <ComparisonText> later;
+    in-out property <int> selected: -1;
+    in-out property <int> filter;
+    in-out property <bool> confirmed;
+    callback command(int);
+    callback preview(int, int);
+    callback select-row(int);
+    callback supersede();
+    in property <bool> interactive: root.usable;
+    in property <int> page-revision;
+    private property <bool> pending-filter;
+    private property <int> pending-row: -1;
+    private property <int> pending-page;
+    private property <int> current: root.pending-row >= 0 && root.pending-page == root.page-revision ? root.pending-row : root.selected;
+    function request-filter() {
+        if !root.interactive || !root.first { return; }
+        root.pending-row = -1;
+        root.pending-filter = !root.usable;
+        if root.pending-filter { root.supersede(); }
+        else { root.command(5); }
+    }
+    function choose(index:int) {
+        if root.pending-filter || !root.interactive || index < 0 || index >= root.rows.length { return; }
+        list-focus.focus();
+        comparison-list.ensure-row-visible(index, ScrollBehavior.instant);
+        if index == root.current { return; }
+        root.pending-page = root.page-revision;
+        root.pending-row = index == root.selected ? -1 : index;
+        if root.usable { root.flush(); }
+    }
+    function flush() {
+        let row = root.pending-row;
+        root.pending-row = -1;
+        if root.pending-filter {
+            root.pending-filter = false;
+            if root.interactive && root.first { root.command(5); }
+        } else if root.interactive && root.pending-page == root.page-revision && row >= 0 && row < root.rows.length && row != root.selected {
+            root.select-row(row);
+        }
+    }
+    changed usable => { if root.usable { root.flush(); } }
+    changed interactive => { if !root.interactive { root.pending-filter = false; root.pending-row = -1; } }
+    changed page-revision => {
+        root.pending-row = -1;
+        if root.rows.length > 0 { comparison-list.ensure-row-visible(0, ScrollBehavior.instant); }
+    }
+    callback close;
+    private property <bool> wrap-retry: self.width < 600px;
+
+    function reveal-body(top: length, height: length) {
+        let viewport-top = body-scroll.absolute-position.y;
+        let viewport-bottom = viewport-top + body-scroll.visible-height;
+        let delta = top < viewport-top ? viewport-top - top : min(0px, viewport-bottom - top - height);
+        body-scroll.content-y = clamp(body-scroll.content-y + delta,
+            min(0px, body-scroll.visible-height - body-scroll.content-height), 0px);
+    }
+
+    background: root.panel;
+    vertical-stretch: 1;
+    accessible-role: groupbox;
+    accessible-label: "扫描记录对照";
+    init => { heading-focus.focus(); }
+
+    VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        padding: 8px;
+        spacing: 5px;
+        HorizontalLayout {
+            heading-focus := FocusScope { width: 0px; focus-on-tab-navigation: false; }
+            Text { text: "扫描记录对照"; color: root.ink; font-size: 16px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: "返回原扫描"; enabled: !root.closing; clicked => { root.close(); } }
+        }
+        Text { text: "只读比较保存的两次观察。原扫描工作区保留，后台任务不会因此暂停。"; color: root.ink; wrap: word-wrap; }
+        Text { text: root.summary; color: root.ink; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 4px;
+            ComboBox {
+                accessible-label: "对照变化筛选"; width: 110px; enabled: root.interactive && root.first;
+                model: ["全部对照", "新增命中", "仍有命中", "未再发现", "两次未命中", "无法确定"];
+                current-index <=> root.filter;
+                selected => { root.request-filter(); }
+            }
+            CheckBox { text: "仅显示已确认变化"; enabled: root.interactive && root.first; checked <=> root.confirmed; toggled => { root.request-filter(); } }
+            Button { text: "首页"; enabled: root.usable && root.first; clicked => { root.command(0); } }
+            Button { text: "上一页"; enabled: root.usable && root.previous; clicked => { root.command(1); } }
+            Button { text: root.rows.length == 0 && root.next ? "继续查找" : "下一页"; enabled: root.usable && root.next; clicked => { root.command(2); } }
+            Button { text: "重新捕获"; enabled: root.usable; clicked => { root.command(3); } }
+            if !root.wrap-retry : Button { text: "重试读取"; enabled: root.usable; clicked => { root.command(4); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.wrap-retry : HorizontalLayout {
+            Button { text: "重试读取"; enabled: root.usable; clicked => { root.command(4); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text { text: root.pending-filter ? "正在切换筛选，当前仍显示原对照页。" : root.status; color: root.ink; wrap: word-wrap; accessible-label: "对照读取状态"; accessible-live-region: polite; }
+        body-scroll := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0px;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: max(root.width < 880px ? 238px : 312px, self.visible-height);
+            body := Rectangle {
+                x: 0px; y: 0px; width: body-scroll.content-width; height: body-scroll.content-height;
+                private property <bool> narrow: root.width < 880px;
+                private property <length> list-width: self.narrow ? self.width : (self.width - 6px) * 3 / 7;
+                private property <length> list-height: self.narrow ? (self.height - 6px) / 3 : self.height;
+                results := Rectangle {
+                    x: 0px; y: 0px; width: body.list-width; height: body.list-height;
+                    headers := HorizontalLayout {
+                        x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                        padding: 4px;
+                        Text { text: "变化"; width: 98px; color: root.ink; }
+                        Text { text: "确认"; width: 72px; color: root.ink; }
+                        Text { text: "保存的来源位置"; horizontal-stretch: 1; color: root.ink; overflow: elide; }
+                    }
+                    Rectangle {
+                        x: 0px; y: headers.height; width: parent.width; height: max(0px, parent.height - self.y);
+                        clip: true;
+                        list-focus := FocusScope {
+                            width: 0px; enabled: root.interactive;
+                            changed has-focus => { if self.has-focus { root.reveal-body(results.absolute-position.y, 52px); } }
+                            key-pressed(event) => {
+                                if root.rows.length == 0 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+                                if event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End ||
+                                    event.text == Key.PageUp || event.text == Key.PageDown {
+                                    let page = max(1, floor(comparison-list.height / 34px));
+                                    let step = event.text == Key.PageUp ? -page : event.text == Key.PageDown ? page : event.text == Key.UpArrow ? -1 : 1;
+                                    root.choose(event.text == Key.Home ? 0 : event.text == Key.End ? root.rows.length - 1 :
+                                        clamp(root.current + step, 0, root.rows.length - 1));
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                        comparison-list := ListView {
+                            width: parent.width; height: parent.height;
+                            accessible-role: list; accessible-label: "两次扫描对照结果";
+                            for row[index] in root.rows : Rectangle {
+                                width: comparison-list.visible-width;
+                                height: 34px;
+                                background: root.current == index ? root.selection : root.panel;
+                                border-color: root.current == index && list-focus.has-focus ? root.accent : root.line;
+                                border-width: 1px;
+                                accessible-role: list-item;
+                                accessible-label: row.change + " · " + row.confirmation + " · " + row.path;
+                                accessible-description: row.reason;
+                                accessible-item-index: index; accessible-item-selectable: root.interactive; accessible-item-selected: root.current == index;
+                                accessible-action-default => { if root.interactive { root.choose(index); } }
+                                TouchArea { enabled: root.interactive; clicked => { root.choose(index); } }
+                                Tooltip { Text { text: row.reason; width: 360px; wrap: word-wrap; } }
+                                HorizontalLayout {
+                                    padding: 4px;
+                                    Text { text: row.change; vertical-alignment: center; width: 98px; color: root.ink; overflow: elide; }
+                                    Text { text: row.confirmation; vertical-alignment: center; width: 72px; color: root.ink; }
+                                    Text { text: row.path; vertical-alignment: center; horizontal-stretch: 1; color: root.ink; overflow: elide; }
+                                }
+                            }
+                        }
+                    }
+                }
+                observations := Rectangle {
+                    x: body.narrow ? 0px : body.list-width + 6px;
+                    y: body.narrow ? body.list-height + 6px : 0px;
+                    width: parent.width - self.x; height: parent.height - self.y;
+                    ComparisonObservation {
+                        x: 0px; y: 0px;
+                        width: body.narrow ? parent.width / 2 : parent.width;
+                        height: body.narrow ? parent.height : parent.height / 2;
+                        heading: "前次观察"; ink: root.ink;
+                        preview: root.current == root.selected ? root.earlier : {status:"等待切换前次观察…"}; usable: root.usable;
+                        command(action) => { root.preview(0, action); }
+                        reveal(y, height) => { root.reveal-body(y, height); }
+                        detail: root.current >= 0 && root.current < root.rows.length ? root.rows[root.current].earlier : "";
+                        reason: root.current >= 0 && root.current < root.rows.length ? root.rows[root.current].reason : "";
+                    }
+                    ComparisonObservation {
+                        x: body.narrow ? parent.width / 2 : 0px; y: body.narrow ? 0px : parent.height / 2;
+                        width: parent.width - self.x; height: parent.height - self.y;
+                        heading: "后次观察"; ink: root.ink;
+                        preview: root.current == root.selected ? root.later : {status:"等待切换后次观察…"}; usable: root.usable;
+                        command(action) => { root.preview(1, action); }
+                        reveal(y, height) => { root.reveal-body(y, height); }
+                        detail: root.current >= 0 && root.current < root.rows.length ? root.rows[root.current].later : "";
+                        reason: root.current >= 0 && root.current < root.rows.length ? root.rows[root.current].reason : "";
+                    }
+                }
+            }
+        }
+    }
+}

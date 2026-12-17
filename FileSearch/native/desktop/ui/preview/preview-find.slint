@@ -1,0 +1,265 @@
+import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+
+// Preserve the standard keyboard, focus and accessibility behavior. The
+// Fluent button's 12px side padding leaves only 24px for three Chinese glyphs.
+component FindAction inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> action-name: root.caption;
+    callback clicked();
+    forward-focus: button;
+    in property <string> caption;
+    in property <color> foreground;
+    width: 48px; height: 32px;
+    button := Button {
+        width: parent.width; height: parent.height;
+        accessible-label: root.action-name;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        width: parent.width; height: parent.height;
+        text: root.caption; font-size: root.caption == "×" ? 15px : 12px;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: root.enabled ? root.foreground : root.foreground.with-alpha(0.55);
+        accessible-role: none;
+    }
+}
+
+export component PreviewFindBar inherits FocusScope {
+    in property <bool> available;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> accent;
+    in property <color> muted;
+    in property <string> status;
+    in property <int> focus-request;
+    in-out property <string> text <=> input.text;
+    in-out property <bool> match-case;
+    callback search(bool);
+    callback close();
+    callback edit(string);
+    callback composing(bool);
+
+    callback reveal();
+    function focus-query() {
+        input.focus();
+        input.select-all();
+        reveal-after-layout.running = true;
+    }
+    reveal-after-layout := Timer {
+        interval: 16ms; running: false;
+        triggered => { self.running = false; root.reveal(); }
+    }
+    // Recreating a bookmarked bar must not steal focus or scroll the restored document.
+    init => { if root.focus-request != 0 { root.focus-query(); } }
+    changed focus-request => { if root.focus-request != 0 { root.focus-query(); } }
+    forward-focus: input;
+    min-height: rows.min-height; preferred-height: rows.preferred-height;
+    capture-key-pressed(event) => {
+        if input.preedit-text != "" || event.modifiers.alt || event.modifiers.meta { return reject; }
+        if event.modifiers.control {
+            if input.has-focus && !event.modifiers.shift && (event.text == "f" || event.text == "F") {
+                root.focus-query();
+                return accept;
+            }
+            return reject;
+        }
+        if event.text == Key.Escape { root.close(); return accept; }
+        if event.text == Key.F3 || (event.text == Key.Return && input.has-focus) {
+            if root.available && root.text != "" { root.search(event.modifiers.shift); }
+            return accept;
+        }
+        return reject;
+    }
+
+    rows := VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                min-width: 36px; height: 32px; horizontal-stretch: 1;
+                background: root.panel; border-radius: 3px; border-width: 1px;
+                border-color: input.has-focus ? root.accent : root.line;
+                clip: true;
+                input := TextInput {
+                    x: 4px; width: max(0px, parent.width - 8px); height: parent.height;
+                    color: root.ink; vertical-alignment: center;
+                    accessible-role: text-input; accessible-label: "文件内查找文字";
+                    accessible-description: "输入文字，Enter 下一个，Shift+Enter 上一个";
+                    accessible-value <=> self.text;
+                    if !self.has-focus : Tooltip { text: @markdown("输入文字，Enter 下一个，Shift+Enter 上一个"); }
+                    accessible-action-set-value(value) => { self.text = value; root.edit(value); }
+                    changed preedit-text => { root.composing(self.preedit-text != ""); }
+                    edited => { root.edit(self.text); }
+                }
+            }
+            FindAction { foreground: root.ink; caption: "上一个"; enabled: root.available && root.text != ""; clicked => { root.search(true); } Tooltip { text: @markdown("上一个（Shift+F3）"); } }
+            HorizontalLayout {
+                spacing: 2px;
+                FindAction { foreground: root.ink; caption: "下一个"; enabled: root.available && root.text != ""; clicked => { root.search(false); } Tooltip { text: @markdown("下一个（F3）"); } }
+                FindAction { width: 24px; foreground: root.ink; caption: "×"; action-name: "关闭文件内查找"; clicked => { root.close(); } Tooltip { text: @markdown("关闭查找（Esc）"); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            CheckBox { width: 120px; height: 32px; text: "区分大小写"; checked <=> root.match-case; }
+        }
+        if root.status != "" : Text {
+            text: root.status; color: root.muted; font-size: 12px;
+            wrap: word-wrap; accessible-live-region: polite;
+        }
+    }
+}
+
+export struct PreviewMarkPaths {
+    rule-fill: string, rule-line: string, find-fill: string, find-line: string, limited: bool,
+}
+
+export component PreviewDocumentText inherits Rectangle {
+    in property <string> text;
+    in property <string> document-label: "结果预览原文";
+    in property <bool> show-find-menu: true;
+    in property <string> font-family <=> input.font-family;
+    in property <length> font-size <=> input.font-size;
+    in property <color> ink;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> accent;
+    in property <color> selection;
+    in property <bool> find-available;
+    in property <bool> main-menu;
+    pure callback valid-selection(int,int) -> bool;
+    pure callback has-line(int) -> bool;
+    callback search-selection(int,int);
+    callback copy-line(int);
+    callback toggle-wrap();
+    in property <bool> wrap-lines: true;
+    in property <PreviewMarkPaths> marks;
+    in property <bool> dark-marks;
+    in-out property <length> content-x <=> viewport.content-x;
+    in-out property <length> content-y <=> viewport.content-y;
+    out property <length> view-width: viewport.visible-width;
+    out property <length> view-height: viewport.visible-height;
+    out property <int> anchor: input.has-focus ? input.anchor-position-byte-offset : root.cached-selection-current ? root.last-anchor : 0;
+    out property <int> cursor: input.has-focus ? input.cursor-position-byte-offset : root.cached-selection-current ? root.last-cursor : 0;
+    private property <bool> cached-selection-current: root.selection-text == root.text;
+    private property <string> selection-text;
+    private property <int> last-anchor;
+    private property <int> last-cursor;
+    callback find();
+    callback key-pressed(KeyEvent) -> EventResult;
+    forward-focus: input;
+
+    border-width: 1px; border-radius: 4px;
+    border-color: input.has-focus ? root.accent : root.line;
+    background: root.panel;
+    accessible-role: text-input; accessible-label: root.document-label; accessible-value: root.text;
+    accessible-read-only: true;
+    accessible-action-set-selection-offsets(anchor, cursor) => { root.set-selection-offsets(anchor, cursor); }
+
+    changed text => {
+        // A match can select the new text before this change handler runs.
+        if !root.cached-selection-current {
+            root.last-anchor = 0;
+            root.last-cursor = 0;
+            root.selection-text = "";
+        }
+    }
+    public function set-selection-offsets(anchor: int, cursor: int) {
+        input.set-selection-offsets(anchor, cursor);
+        root.remember-selection();
+    }
+    function remember-selection() {
+        if !root.cached-selection-current { root.selection-text = root.text; }
+        root.last-anchor = input.anchor-position-byte-offset;
+        root.last-cursor = input.cursor-position-byte-offset;
+    }
+    public function restore-row(top: float) {
+        viewport.content-y = clamp(-top * 1px, viewport.visible-height - viewport.content-height, 0px);
+    }
+    public function restore-column(left: float) {
+        viewport.content-x = clamp(-left * 1px, viewport.visible-width - viewport.content-width, 0px);
+    }
+    public function focus-text() { input.focus(); }
+
+    ContextMenuArea {
+        Menu {
+            if root.show-find-menu : MenuItem { title: root.main-menu ? "在文件内查找\u{9}Ctrl+F" : "在文件内查找"; enabled: root.find-available; activated => { root.find(); } }
+            if root.main-menu : MenuItem { title: "用所选文字新建查找";
+                enabled: root.find-available && root.valid-selection(root.anchor, root.cursor);
+                activated => { root.search-selection(root.anchor, root.cursor); } }
+            if root.show-find-menu : MenuSeparator {}
+            MenuItem { title: "复制"; enabled: root.anchor != root.cursor; activated => { input.copy(); } }
+            if root.main-menu : MenuItem { title: "复制当前显示行"; enabled: root.find-available && root.has-line(root.cursor);
+                activated => { root.copy-line(root.cursor); } }
+            MenuItem { title: "全选"; enabled: root.text != ""; activated => { input.select-all(); } }
+            if root.main-menu : MenuSeparator {}
+            if root.main-menu : MenuItem { title: "自动换行"; checkable: true; checked: root.wrap-lines; activated => { root.toggle-wrap(); } }
+        }
+        viewport := ScrollView {
+            x: 12px; y: 12px; width: max(0px, parent.width - 24px); height: max(0px, parent.height - 24px);
+            horizontal-scrollbar-policy: root.wrap-lines ? always-off : as-needed;
+            content-width: root.wrap-lines ? self.visible-width : max(self.visible-width, input.preferred-width);
+            content-height: max(self.visible-height, input.preferred-height);
+            input := TextInput {
+                width: viewport.content-width; height: viewport.content-height;
+                single-line: false; read-only: true; wrap: root.wrap-lines ? word-wrap : no-wrap;
+                color: root.ink; text: root.text;
+                selection-background-color: root.selection; selection-foreground-color: root.ink;
+                page-height: viewport.visible-height; accessible-role: none;
+                key-pressed(event) => { return root.key-pressed(event); }
+                changed has-focus => {
+                    if !self.has-focus && root.cached-selection-current && root.last-anchor != root.last-cursor {
+                        self.set-selection-offsets(root.last-anchor, root.last-cursor);
+                    }
+                }
+                cursor-position-changed(position) => {
+                    if self.has-focus {
+                        root.remember-selection();
+                    }
+                    if !root.wrap-lines {
+                        if position.x + viewport.content-x < 0px {
+                            viewport.content-x = max(viewport.visible-width - self.width, -position.x);
+                        } else if position.x + viewport.content-x > viewport.visible-width - 12px {
+                            viewport.content-x = min(0px, max(viewport.visible-width - self.width,
+                                viewport.visible-width - position.x - 12px));
+                        }
+                    }
+                    if position.y + viewport.content-y < 0px {
+                        viewport.content-y = max(viewport.visible-height - self.height, -position.y);
+                    } else if position.y + viewport.content-y > viewport.visible-height - 20px {
+                        viewport.content-y = min(0px, max(viewport.visible-height - self.height, viewport.visible-height - position.y - 20px));
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: viewport.x; y: viewport.y; width: viewport.visible-width; height: viewport.visible-height; clip: true;
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: root.marks.rule-fill; fill: root.dark-marks ? #ffc45636 : #e6a7002a;
+                visible: root.marks.rule-fill != "";
+            }
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: root.marks.find-fill; fill: root.dark-marks ? #58cfd33a : #009fa623;
+                visible: root.marks.find-fill != "";
+            }
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: root.marks.rule-line; stroke: root.dark-marks ? #ffd37b : #9c6800; stroke-width: 1.5px;
+                visible: root.marks.rule-line != "";
+            }
+            Path {
+                width: parent.width; height: parent.height;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: root.marks.find-line; stroke: root.dark-marks ? #8be7ec : #007079; stroke-width: 1.5px;
+                stroke-dash-array: [1.5px, 2px]; visible: root.marks.find-line != "";
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "searchtool-literal-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+# R1.25 measured dense gains but also regressions in other workloads.
+# Keep the candidate opt-in until the full Host comparison selects it.
+packed-dense-experiment = []
+# Conservative UTF-16 root-state block filter. Independent of packed DFA.
+root-prefilter-experiment = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

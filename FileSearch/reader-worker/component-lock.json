@@ -1,0 +1,62 @@
+{
+  "platform": "windows-x64",
+  "runtime": {
+    "vendor": "Eclipse Temurin",
+    "release": "jdk-21.0.12.1+1",
+    "directory": "jdk-21.0.12.1+1",
+    "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_x64_windows_hotspot_21.0.12.1_1.zip",
+    "sha256": "f9d6e191ab098c0d416e7d588a24420a8621cd2f4720dab2459b8b7b2d2d8b4e",
+    "license": "GPL-2.0 WITH Classpath-exception-2.0",
+    "source": "https://github.com/adoptium/jdk21u/tree/jdk-21.0.12.1%2B1_adopt",
+    "moduleTransport": {
+      "codec": "jimage-template-brotli-v1",
+      "compressedBytes": 13572415,
+      "compressedSha256": "4af76c4a48eb10997a44a18cf99640a3f040496e65c9839a23cba0961c534f92",
+      "decodedBytes": 59476068,
+      "restoredBytes": 26975422,
+      "restoredSha256": "7c95c464bc80e7ccd4d188b3b6c081f89103e5d2f463ef11b74e834a8db58f6b",
+      "encoderRuntime": "10.0.13"
+    }
+  },
+  "parser": {
+    "release": "Apache Tika 3.3.3",
+    "url": "https://downloads.apache.org/tika/3.3.3/tika-app-3.3.3.jar",
+    "sha512": "3c6e62e864e32af234832ec6d928bbc58692d3ddd60564cd8c80dee7e161653d6efcba373b6cc9468c778010bea92bdee5ca75ab24f01923480bec1b29b573fd",
+    "license": "Apache-2.0 and bundled third-party notices",
+    "source": "https://github.com/apache/tika/tree/3.3.3",
+    "transport": {
+      "codec": "jar-template-brotli-v1",
+      "compressedBytes": 26655466,
+      "compressedSha256": "393c5ae804e27db80b6cdc0ee68689a514d0067c102f94fe68854130634aabb0",
+      "decodedBytes": 151364506,
+      "restoredBytes": 64409003,
+      "restoredSha256": "f29d4e0d2cff1fc32396f6ac5ce436dfc7b19f9303d3b899e1f56fde85711c96",
+      "encoderRuntime": "10.0.13",
+      "native": {
+        "release": "zlib 1.4-2 (MSYS2 UCRT64)",
+        "packageFile": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+        "packageUrl": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+        "packageBytes": 889083,
+        "packageSha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+        "sourcePackage": "https://mirror.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst",
+        "buildProvenance": "https://github.com/msys2/msys2-autobuild/actions/runs/42378784013/job/128421800800",
+        "libraryEntry": "ucrt64/bin/zlib1.dll",
+        "libraryBytes": 190835,
+        "librarySha256": "aa658771fb152b095eda1614d8bde798efb92324b6f4a0c99c743cd96b67ac90",
+        "license": "Zlib",
+        "licenseEntry": "ucrt64/share/licenses/zlib/LICENSE",
+        "licenseBytes": 1002,
+        "licenseSha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+      }
+    }
+  },
+  "selectionEvidence": {
+    "checkedDate": "2026-10-23",
+    "api": "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse",
+    "newerTag": "jdk-21.0.13+9",
+    "newerTagAssetCount": 127,
+    "newerTagWindowsAssets": 0,
+    "note": "The latest available Windows x64 GA asset was 21.0.12.1+1; the newer tag had no Windows assets. Runtime is pinned and bundled; application never downloads it at run time."
+  },
+  "signatureVerified": false
+}

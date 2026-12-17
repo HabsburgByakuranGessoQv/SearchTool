@@ -1,0 +1,197 @@
+import { Button, CheckBox, ScrollView, TextEdit } from "std-widgets.slint";
+import { TypeChoice } from "../search/type-choice.slint";
+
+export struct FolderConditionRow {
+    included: string,
+    excluded: string,
+    case-sensitive: bool,
+    mode: int,
+}
+
+export struct RetainedFolderCondition {
+    condition: FolderConditionRow,
+    description: string,
+}
+
+component FolderSection inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    in property <color> line;
+    in property <color> panel;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    background: root.panel;
+    border-width: 1px;
+    border-color: root.line;
+    border-radius: 3px;
+    preferred-height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 9px;
+        spacing: 4px;
+        Text { text: root.label; color: root.ink; font-weight: 650; height: 21px; vertical-alignment: center; }
+        @children
+    }
+}
+
+export component FolderConditionWindow inherits Window {
+    title: "所在目录条件";
+    preferred-width: 644px;
+    preferred-height: 441px;
+    min-width: 404px;
+    min-height: 311px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> single-group;
+    in-out property <bool> active;
+    in-out property <bool> checking;
+    in-out property <int> revision;
+    in-out property <string> included;
+    in-out property <string> excluded;
+    in-out property <bool> case-sensitive;
+    in-out property <int> mode;
+    in-out property <[RetainedFolderCondition]> retained;
+    in-out property <bool> groups-expanded;
+    in-out property <string> error;
+    callback apply();
+    callback add-group();
+    callback edit-group(int);
+    callback remove-group(int);
+    callback clear();
+    callback cancel();
+
+    private property <color> ink: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #405570;
+    private property <color> panel: root.dark ? #212b39 : #ffffff;
+    private property <color> line: root.dark ? #3b4656 : #d7e1ed;
+    private property <color> highlight: root.dark ? #304663 : #e6f0fc;
+    private property <string> mode-help: "每个项目按所在目录分别检查，上级目录不匹配不会跳过子目录。正则匹配规范化反斜杠目录文本，反斜杠须转义，不自动锚定；不支持回溯构造。布尔支持大写 AND/OR/NOT、隐式 AND、英文引号及括号；混用 AND/OR 需括号，不支持 NEAR/LIKE/FILELIST。ZIP 和邮件使用内部所在目录；超时不会当作未命中。";
+    background: root.dark ? #192330 : #f2f5f8;
+
+    public function reset-scroll() { editor.content-y = 0px; }
+    public function focus-first() { mode-choice.focus(); }
+    public function focus-include() {
+        editor.content-y = max(min(0px, editor.visible-height - editor.content-height), -include-section.y);
+        include-input.focus();
+    }
+
+    FocusScope {
+        width: root.width; height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return && !root.checking { root.apply(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            Text { text: "所在目录条件"; color: root.ink; height: 22px; font-size: 16px; font-weight: 650; vertical-alignment: center; }
+            Text {
+                text: "每行一项；包含任一项即可，排除项优先。留空表示不限。只检查所在目录，不检查文件名。";
+                color: root.muted; wrap: word-wrap;
+            }
+            editor := ScrollView {
+                min-height: 0px; vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: body.preferred-height;
+                accessible-role: groupbox; accessible-label: "目录条件编辑";
+                body := VerticalLayout {
+                    width: editor.visible-width; height: self.preferred-height;
+                    spacing: 6px;
+                    FolderSection {
+                        label: "匹配方式"; ink: root.ink; panel: root.panel; line: root.line;
+                        HorizontalLayout {
+                            height: 32px; spacing: 3px;
+                            mode-choice := TypeChoice {
+                                width: root.mode == 0 ? 106px : 136px;
+                                popup-min-width: 150px;
+                                label: "目录匹配方式"; choices: ["普通文字", "高级：正则表达式", "高级：布尔条件"];
+                                hints: [root.mode-help, root.mode-help, root.mode-help];
+                                current-index <=> root.mode;
+                                ink: root.ink; panel: root.panel; line: root.line; highlight: root.highlight; enabled: !root.checking;
+                            }
+                            CheckBox { text: "区分大小写"; checked <=> root.case-sensitive; enabled: !root.checking; }
+                            Rectangle { horizontal-stretch: 1; min-width: 0px; }
+                        }
+                    }
+                    include-section := FolderSection {
+                        label: "包含任一项"; ink: root.ink; panel: root.panel; line: root.line;
+                        include-input := TextEdit {
+                            height: 88px; text <=> root.included; accessible-label: "所在目录包含任一文字，每行一段";
+                            read-only: root.checking; wrap: no-wrap;
+                        }
+                    }
+                    FolderSection {
+                        label: "不含以下内容"; ink: root.ink; panel: root.panel; line: root.line;
+                        TextEdit {
+                            height: 88px; text <=> root.excluded; accessible-label: "所在目录不含任何文字，每行一段";
+                            read-only: root.checking; wrap: no-wrap;
+                        }
+                    }
+                    if !root.single-group && root.retained.length > 0 : VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            height: 32px;
+                            Button {
+                                text: (root.groups-expanded ? "▾ " : "▸ ") + "其他目录条件（也需全部满足）";
+                                accessible-label: "其他目录条件（也需全部满足）";
+                                accessible-expandable: true; accessible-expanded: root.groups-expanded;
+                                clicked => { root.groups-expanded = !root.groups-expanded; }
+                                accessible-action-expand => { root.groups-expanded = !root.groups-expanded; }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if root.groups-expanded : ScrollView {
+                            height: min(130px, groups.preferred-height);
+                            horizontal-scrollbar-policy: always-off;
+                            content-width: self.visible-width;
+                            content-height: groups.preferred-height;
+                            accessible-role: groupbox; accessible-label: "其他目录条件";
+                            groups := VerticalLayout {
+                                width: parent.visible-width; height: self.preferred-height;
+                                spacing: 5px;
+                                for group[index] in root.retained : HorizontalLayout {
+                                    spacing: 5px; padding: 3px;
+                                    Text {
+                                        text: group.description; color: root.muted; wrap: word-wrap;
+                                        horizontal-stretch: 1; min-width: 100px; vertical-alignment: top;
+                                    }
+                                    Button {
+                                        text: "编辑此组"; width: 76px; height: 32px; enabled: !root.checking;
+                                        accessible-label: "编辑第" + (index + 1) + "组目录条件";
+                                        clicked => { root.edit-group(index); }
+                                    }
+                                    Button {
+                                        text: "移除"; width: 66px; height: 32px; enabled: !root.checking;
+                                        accessible-label: "移除第" + (index + 1) + "组目录条件";
+                                        clicked => { root.remove-group(index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: root.line; }
+            Text {
+                text: root.checking ? "正在检查…" : root.error;
+                color: root.checking ? root.muted : (root.dark ? #ff9b8f : #a32d21);
+                wrap: word-wrap; min-height: 16px;
+                accessible-role: text; accessible-label: self.text;
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                if !root.single-group : Button {
+                    text: "添加一组"; width: 80px; enabled: !root.checking;
+                    accessible-label: "添加一组同时满足的目录条件";
+                    accessible-description: "各组条件需要同时满足。";
+                    clicked => { root.add-group(); }
+                }
+                Button { text: "清空条件"; width: 80px; enabled: !root.checking; clicked => { root.clear(); } }
+                Button { text: "取消"; width: 76px; clicked => { root.cancel(); } }
+                Button { text: "使用条件"; width: 80px; primary: true; enabled: !root.checking; clicked => { root.apply(); } }
+            }
+        }
+    }
+}

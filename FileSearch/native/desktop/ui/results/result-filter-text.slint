@@ -1,0 +1,124 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct ResultTextAdjustment { text: string, cursor: int, changed: bool }
+
+export component ResultFilterText inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <bool> dark;
+    in property <bool> enabled <=> input.enabled;
+    in property <bool> read-only <=> input.read-only;
+    in property <bool> single-line: false;
+    in property <TextWrap> wrap <=> input.wrap;
+    in property <TextVerticalAlignment> content-alignment: top;
+    in property <length> vertical-inset: 8px;
+    out property <length> text-height: input.preferred-height;
+    out property <bool> has-focus: input.has-focus;
+    out property <bool> composing: input.preedit-text != "";
+    // The standard TextEdit can set a selection but does not expose its UTF-8 bounds.
+    out property <int> anchor: input.has-focus ? input.anchor-position-byte-offset : root.last-anchor;
+    out property <int> cursor: input.has-focus ? input.cursor-position-byte-offset : root.last-cursor;
+    private property <int> last-anchor;
+    private property <int> last-cursor;
+    callback edited(string);
+    callback allow-paste(string, int, int) -> bool;
+    callback allow-input(string, int, int, string) -> bool;
+    callback limit-composition(string, string, int, int) -> ResultTextAdjustment;
+    private property <bool> composition-snapshot;
+    private property <string> composition-before;
+    private property <int> composition-anchor;
+    private property <int> composition-cursor;
+    forward-focus: input;
+    accessible-role: text-input; accessible-label: root.label; accessible-value <=> root.text;
+    accessible-enabled: root.enabled; accessible-read-only: root.read-only;
+    accessible-action-set-value(value) => { if root.enabled && !root.read-only { root.text = value; root.edited(value); } }
+    accessible-action-set-selection-offsets(anchor, cursor) => { root.set-selection-offsets(anchor, cursor); }
+    public function set-selection-offsets(anchor: int, cursor: int) {
+        input.set-selection-offsets(anchor, cursor);
+        root.remember-selection();
+    }
+    public function restore-focus() {
+        let anchor = root.anchor;
+        let cursor = root.cursor;
+        input.focus();
+        root.set-selection-offsets(anchor, cursor);
+    }
+    function remember-selection() {
+        root.last-anchor = input.anchor-position-byte-offset;
+        root.last-cursor = input.cursor-position-byte-offset;
+    }
+
+    border-width: 1px; border-radius: 4px;
+    border-color: root.has-focus ? (root.dark ? #78aee9 : #0065ad) : (root.dark ? #445268 : #d3deed);
+    background: root.dark ? #212b39 : #fcfdff;
+    ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            if !root.read-only : MenuItem { title: "撤销"; activated => { input.undo(); } }
+            if !root.read-only : MenuItem { title: "重做"; activated => { input.redo(); } }
+            if !root.read-only : MenuSeparator { }
+            if !root.read-only : MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
+            if !root.read-only : MenuItem { title: "粘贴"; activated => { if root.allow-paste(root.text, root.anchor, root.cursor) { input.paste(); } } }
+            MenuItem { title: "全选"; enabled: root.text != ""; activated => { input.select-all(); } }
+        }
+        viewport := ScrollView {
+            x: 10px; y: root.vertical-inset; width: max(0px, parent.width - 20px);
+            height: max(0px, parent.height - 2 * root.vertical-inset);
+            content-width: root.wrap == no-wrap ? max(self.visible-width, input.preferred-width + 2px) : self.visible-width;
+            content-height: max(self.visible-height, input.preferred-height);
+            input := TextInput {
+                width: viewport.content-width; height: viewport.content-height;
+                single-line: root.single-line; page-height: viewport.visible-height;
+                vertical-alignment: root.content-alignment;
+                color: root.dark ? #e5edf6 : #0f213d;
+                selection-background-color: root.dark ? #35678e : #a9cff0;
+                selection-foreground-color: root.dark ? #ffffff : #0f213d;
+                accessible-role: none;
+                key-pressed(event) => {
+                    if ((event.modifiers.control && (event.text == "v" || event.text == "V")) ||
+                        (event.modifiers.shift && event.text == Key.Insert)) && !event.modifiers.alt && !event.modifiers.meta {
+                        if !root.allow-paste(root.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset) { return accept; }
+                    }
+                    if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                        let insertion = event.text == Key.Return ? "\n" : event.text;
+                        if !root.allow-input(root.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, insertion) { return accept; }
+                    }
+                    return reject;
+                }
+                changed preedit-text => {
+                    if self.preedit-text != "" && !root.composition-snapshot {
+                        root.composition-before = root.text;
+                        root.composition-anchor = self.anchor-position-byte-offset;
+                        root.composition-cursor = self.cursor-position-byte-offset;
+                        root.composition-snapshot = true;
+                    }
+                }
+                edited => {
+                    if root.composition-snapshot {
+                        let adjustment = root.limit-composition(root.composition-before, self.text, root.composition-anchor, root.composition-cursor);
+                        root.composition-snapshot = false;
+                        if adjustment.changed {
+                            self.text = adjustment.text;
+                            self.set-selection-offsets(adjustment.cursor, adjustment.cursor);
+                        }
+                    }
+                    root.remember-selection(); root.edited(self.text);
+                }
+                cursor-position-changed(position) => {
+                    // TextInput collapses its native selection when focus moves to the toolbar.
+                    if self.has-focus { root.remember-selection(); }
+                    if position.x + viewport.content-x < 0px { viewport.content-x = -position.x; }
+                    else if position.x + viewport.content-x > viewport.visible-width - 2px {
+                        viewport.content-x = min(0px, max(viewport.visible-width - viewport.content-width, viewport.visible-width - position.x - 2px));
+                    }
+                    if position.y + viewport.content-y < 0px { viewport.content-y = -position.y; }
+                    else if position.y + viewport.content-y > viewport.visible-height - 18px {
+                        viewport.content-y = min(0px, max(viewport.visible-height - viewport.content-height, viewport.visible-height - position.y - 18px));
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -1,0 +1,101 @@
+import { ControlBorder } from "../workspace/workspace-controls.slint";
+import { Button } from "std-widgets.slint";
+
+export component RuleWordListMenu inherits Rectangle {
+    in property <bool> name-available;
+    in property <bool> body-available;
+    in property <bool> enabled;
+    in property <bool> show-button: true;
+    in property <color> panel;
+    in property <color> ink;
+    in property <color> line;
+    in property <color> highlight;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    callback selected(bool);
+    callback cancelled();
+    callback opened();
+    public function restore-focus(){trigger.focus();}
+    private property <int> active-row: -1;
+
+    public function open() {
+        if !root.enabled { return; }
+        if root.name-available && root.body-available {
+            root.active-row = -1;
+            sources.show();
+        } else if root.name-available || root.body-available {
+            root.selected(root.name-available);
+        }
+    }
+
+    function select(name: bool) {
+        if !root.enabled { return; }
+        sources.close();
+        root.selected(name);
+    }
+
+    changed enabled => { if !root.enabled && sources.is-open { sources.close(); } }
+
+    trigger := Button {
+        visible: root.show-button;
+        width: parent.width; height: parent.height;
+        text: "编辑词表…";
+        enabled: root.enabled;
+        clicked => { root.opened(); root.open(); }
+        Tooltip { text: @markdown("编辑保留的词表原文。"); }
+    }
+    ControlBorder { visible: trigger.visible && trigger.enabled && !trigger.has-focus; }
+
+    sources := PopupWindow {
+        width: 140px;
+        height: 70px;
+        x: min(0px, root.viewport-width - root.absolute-position.x - self.width);
+        y: root.absolute-position.y + root.height + self.height + 2px <= root.viewport-height ? root.height + 2px : -self.height;
+        close-policy: close-on-click-outside;
+        forward-focus: keyboard;
+        keyboard := FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape {
+                    sources.close();
+                    if root.show-button { trigger.focus(); }
+                    root.cancelled();
+                    return accept;
+                }
+                if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                    root.active-row = root.active-row < 0 ? (event.text == Key.DownArrow ? 0 : 1) : 1 - root.active-row;
+                    return accept;
+                }
+                if event.text == Key.Home || event.text == Key.End {
+                    root.active-row = event.text == Key.Home ? 0 : 1;
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    if root.active-row >= 0 { root.select(root.active-row == 0); }
+                    return accept;
+                }
+                return reject;
+            }
+            Rectangle {
+                background: root.panel; border-width: 1px; border-color: root.line; border-radius: 4px;
+                accessible-role: groupbox; accessible-label: "编辑词表来源";
+                accessible-id: "searchtool-current-rule-menu";
+                for caption[index] in ["名称词表", "正文词表"] : Rectangle {
+                    x: 1px; y: 2px + index * 33px; width: parent.width - 2px; height: index == 0 ? 33px : 32px;
+                    background: pointer.has-hover || root.active-row == index ? root.highlight : transparent;
+                    accessible-role: button; accessible-label: caption;
+                    accessible-id: "searchtool-current-rule-menu-item";
+                    accessible-action-default => { root.select(index == 0); }
+                    forward-focus: row-focus;
+                    property <bool> keyboard-row: root.active-row == index;
+                    changed keyboard-row => { if self.keyboard-row && sources.is-open { row-focus.focus(); } }
+                    row-focus := FocusScope {}
+                    Text {
+                        x: 12px; width: parent.width - 24px; height: parent.height;
+                        text: caption; color: root.ink; vertical-alignment: center; accessible-role: none;
+                    }
+                    pointer := TouchArea { clicked => { root.select(index == 0); } }
+                }
+            }
+        }
+    }
+}

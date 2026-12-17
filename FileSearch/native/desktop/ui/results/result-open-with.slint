@@ -1,0 +1,145 @@
+import { ListView } from "std-widgets.slint";
+import { DialogFooterButton } from "../rules/wordlist-examples.slint";
+
+export component ResultOpenWithWindow inherits Window {
+    title: "打开方式";
+    preferred-width: 374px;
+    preferred-height: 281px;
+    min-width: 304px;
+    min-height: 201px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    background: root.dark ? #181b21 : #f4f6f8;
+    in property <[StandardListViewItem]> applications;
+    in property <string> error;
+    callback browse();
+    callback open(int);
+    callback cancel();
+    private property <int> selected: -1;
+    private property <length> row-height: 42.5px;
+    function choose(index: int) {
+        root.selected = root.applications.length > 0 ? clamp(index, 0, root.applications.length - 1) : -1;
+        if root.selected >= 0 { list.ensure-row-visible(root.selected, ScrollBehavior.instant); }
+    }
+    public function resume-browse() { browse-button.focus(); }
+    public function focus-listing() {
+        list.content-y = 0px;
+        root.choose(0);
+        initial-keys.focus();
+    }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.modifiers.alt || event.modifiers.control || event.modifiers.meta || event.modifiers.shift { return reject; }
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            return reject;
+        }
+        initial-keys := FocusScope {
+            width: 0px; height: 0px;
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if event.modifiers.alt || event.modifiers.control || event.modifiers.meta { return reject; }
+                if event.text == Key.Tab {
+                    if event.modifiers.shift && root.selected >= 0 { list-keys.focus(); }
+                    else { browse-button.focus(); }
+                    return accept;
+                }
+                if event.text == Key.Return && !event.modifiers.shift && root.selected >= 0 {
+                    root.open(root.selected);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        VerticalLayout {
+            padding: 16px;
+            if root.error != "" || root.applications.length == 0 : Text {
+                text: root.error != "" ? root.error : "未找到本机关联程序，可选择其他程序。";
+                wrap: word-wrap;
+                color: root.dark ? #e5edf6 : #242424;
+            }
+            Rectangle {
+                background: root.dark ? #252d3a : #f2f2f2;
+                vertical-stretch: 1;
+                accessible-role: AccessibleRole.list;
+                accessible-label: "已安装程序";
+                accessible-item-count: root.applications.length;
+                list-keys := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: root.applications.length > 0;
+                    key-pressed(event) => {
+                        if event.modifiers.alt || event.modifiers.control || event.modifiers.meta || event.modifiers.shift { return reject; }
+                        if event.text == Key.Return { root.open(root.selected); return accept; }
+                        if event.text == Key.Home || event.text == Key.End {
+                            root.choose(event.text == Key.Home ? 0 : root.applications.length - 1);
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.PageUp || event.text == Key.PageDown {
+                            let page = max(1, floor(list.visible-height / root.row-height));
+                            let step = event.text == Key.PageUp ? -page : event.text == Key.PageDown ? page : event.text == Key.UpArrow ? -1 : 1;
+                            root.choose(root.selected + step);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    list := ListView {
+                        width: parent.width; height: parent.height;
+                        horizontal-scrollbar-policy: always-off;
+                        accessible-role: none;
+                        for application[index] in root.applications : Rectangle {
+                            height: root.row-height;
+                            accessible-role: list-item;
+                            accessible-label: application.text;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: root.selected == index;
+                            accessible-item-index: index;
+                            accessible-action-default => { list-keys.focus(); root.choose(index); }
+                            Rectangle {
+                                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                                background: root.selected == index ? (root.dark ? #304561 : #91c1e7)
+                                    : hit.has-hover ? (root.dark ? #2c3748 : #e6e6e6) : transparent;
+                                accessible-role: none;
+                            }
+                            Text {
+                                x: 13px; width: max(0px, parent.width - 26px);
+                                height: parent.height; font-size: 13px;
+                                text: application.text;
+                                color: root.dark ? #ecf0f6 : #303030;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            hit := TouchArea {
+                                width: parent.width; height: parent.height;
+                                clicked => { list-keys.focus(); root.choose(index); }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 52px;
+                padding-top: 16px;
+                padding-bottom: 4px;
+                padding-right: 4px;
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                browse-button := DialogFooterButton {
+                    text: "选择其他程序…"; width: 117px; dark: root.dark; enabled: true; label-size: 13px;
+                    clicked => { root.browse(); }
+                }
+                DialogFooterButton {
+                    text: "打开"; width: 54px; dark: root.dark; enabled: root.selected >= 0; label-size: 13px;
+                    default-action: !browse-button.focused && !cancel-button.focused;
+                    clicked => { root.open(root.selected); }
+                }
+                cancel-button := DialogFooterButton {
+                    text: "取消"; width: 54px; dark: root.dark; enabled: true; label-size: 13px;
+                    clicked => { root.cancel(); }
+                }
+            }
+        }
+    }
+}

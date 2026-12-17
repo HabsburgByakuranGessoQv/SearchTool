@@ -1,0 +1,481 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+
+export struct ExclusionPickerRow {
+    name: string,
+    kind: string,
+    chosen: bool,
+    blocked: bool,
+}
+
+component PickerListFrame inherits Rectangle {
+    in property <bool> dark;
+    border-width: 1px;
+    border-color: root.dark ? #657287 : #a1a8b3;
+    background: root.dark ? #182330 : #ffffff;
+}
+
+component PickerAddress inherits LineEdit {
+    in property <int> focus-request;
+    changed focus-request => { root.focus(); root.select-all(); }
+}
+
+export component ExclusionPickerWindow inherits Window {
+    in property <string> caption: "选择不扫描的位置";
+    title: root.save-title != "" ? root.save-title : root.program-mode ? "选择本机应用程序" : root.example-file ? "读取本条正反例" : root.file-mode ? "选择原软件的设置文件" : root.caption;
+    preferred-width: 744px;
+    preferred-height: 501px;
+    min-width: 604px;
+    min-height: 341px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> file-mode;
+    in property <bool> program-mode;
+    in property <bool> result-copy-mode;
+    in property <bool> export-mode;
+    in property <string> export-extension;
+    in property <string> export-filter;
+    out property <bool> export-folder: root.export-mode && root.export-extension == "";
+    in property <bool> example-file;
+    in property <string> save-title;
+    in-out property <string> file-name;
+    in-out property <int> file-filter;
+    background: root.dark ? #212b39 : #ffffff;
+    property <color> ink: root.dark ? #e5edf6 : #242424;
+    property <color> secondary: root.dark ? #bcc9da : #394d65;
+    property <length> name-column-width: min(470px, root.width - 182px);
+    property <length> column-inset: root.result-copy-mode ? 12px : 8px;
+    in property <[ExclusionPickerRow]> rows;
+    in property <[string]> disks;
+    in-out property <int> disk-index: -1;
+    in-out property <string> address;
+    in-out property <bool> hidden;
+    in property <bool> composing;
+    in property <bool> pending;
+    in property <bool> has-directory;
+    in property <bool> has-parent;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in property <bool> requires-refresh;
+    in-out property <int> active-row: -1;
+    in property <int> selected-count;
+    in property <string> status;
+    property <bool> can-select: root.has-directory && !root.pending && !root.requires-refresh;
+    private property <int> address-focus;
+    callback pick-drive(int);
+    callback submit-address();
+    callback go-parent();
+    callback refresh();
+    callback change-page(bool);
+    callback choose-row(int, bool, bool);
+    callback choose-all();
+    callback activate-row(int, bool);
+    callback add-current();
+    callback show-basket();
+    callback clear-selection();
+    callback show-create();
+    callback confirm();
+    callback cancel();
+    callback file-name-edited();
+
+    public function focus-listing() { listing-focus.focus(); }
+    public function focus-basket-button() { basket-button.focus(); }
+    public function reset-listing-scroll() { listing.content-y = 0px; }
+    public function reveal-listing-row() {
+        if root.active-row >= 0 { listing.ensure-row-visible(root.active-row, ScrollBehavior.instant); }
+    }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if root.composing || event.modifiers.alt || event.modifiers.meta { return reject; }
+            if event.modifiers.control && !event.modifiers.shift && (event.text == "l" || event.text == "L") {
+                if !root.pending {
+                    root.address-focus += 1;
+                }
+                return accept;
+            }
+            if event.text == Key.Escape && !event.modifiers.control && !event.modifiers.shift {
+                root.cancel();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            if !root.file-mode : HorizontalLayout {
+                spacing: 8px;
+                ComboBox {
+                    width: 100px; model: root.disks; current-index <=> root.disk-index;
+                    enabled: !root.pending && root.disks.length > 0; accessible-label: "磁盘";
+                    selected => { root.pick-drive(self.current-index); }
+                }
+                PickerAddress {
+                    min-width: 200px; horizontal-stretch: 1; text <=> root.address;
+                    enabled: !root.pending; accessible-label: "位置"; focus-request: root.address-focus;
+                    accepted => { if !root.composing { root.submit-address(); } }
+                }
+                Button {
+                    text: "上一级";
+                    enabled: root.has-parent && !root.pending;
+                    clicked => { root.go-parent(); }
+                }
+            }
+            if root.file-mode : Rectangle {
+                height: 38px;
+                ComboBox {
+                    x: 0px; y: 3px; width: 100px; height: 32px;
+                    model: root.disks; current-index <=> root.disk-index;
+                    enabled: !root.pending && root.disks.length > 0; accessible-label: "磁盘";
+                    selected => { root.pick-drive(self.current-index); }
+                }
+                PickerAddress {
+                    x: 111px; y: 3px; width: parent.width - 186px; height: 32px;
+                    text <=> root.address; enabled: !root.pending; accessible-label: "位置";
+                    focus-request: root.address-focus;
+                    accepted => { if !root.composing { root.submit-address(); } }
+                }
+                Button {
+                    x: parent.width - 64px; y: 0px; width: 64px; height: 38px;
+                    text: "上一级"; enabled: root.has-parent && !root.pending; clicked => { root.go-parent(); }
+                }
+            }
+            PickerListFrame {
+                dark: root.dark;
+                border-width: root.result-copy-mode && listing-focus.has-focus ? 0px : 1px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 1px;
+                    Rectangle {
+                        height: root.file-mode ? 32px : 26px;
+                        background: root.dark ? #303f53 : root.result-copy-mode ? #ffffff : #eff1f4;
+                        Text {
+                            x: root.column-inset; width: root.name-column-width - root.column-inset; height: parent.height;
+                            text: "名称"; color: root.ink; vertical-alignment: center;
+                        }
+                        Text {
+                            x: root.name-column-width + root.column-inset; width: 110px; height: parent.height;
+                            text: "类型"; color: root.ink; vertical-alignment: center;
+                        }
+                        for divider in [root.name-column-width, root.name-column-width + 110px] : Rectangle {
+                            visible: root.result-copy-mode;
+                            x: divider - 1px; y: (parent.height - 16px) / 2;
+                            width: 1px; height: 16px;
+                            background: root.dark ? #657287 : #c7c7c7;
+                        }
+                    }
+                    listing-focus := FocusScope {
+                        vertical-stretch: 1;
+                        key-pressed(event) => {
+                            if !root.can-select || event.modifiers.alt || event.modifiers.meta { return reject; }
+                            if event.modifiers.control && !event.modifiers.shift && (event.text == "a" || event.text == "A") {
+                                root.choose-all();
+                                return accept;
+                            }
+                            if event.text == Key.Return && !event.modifiers.control && !event.modifiers.shift {
+                                root.activate-row(root.active-row, false);
+                                return accept;
+                            }
+                            if event.text == Key.Space && root.active-row >= 0 {
+                                root.choose-row(root.active-row, event.modifiers.control, event.modifiers.shift);
+                                return accept;
+                            }
+                            if root.rows.length > 0 && (event.text == Key.UpArrow || event.text == Key.DownArrow
+                                || event.text == Key.Home || event.text == Key.End
+                                || event.text == Key.PageUp || event.text == Key.PageDown) {
+                                let direction = event.text == Key.DownArrow || event.text == Key.PageDown ? 1 : -1;
+                                let delta = event.text == Key.PageUp || event.text == Key.PageDown
+                                    ? max(1, floor(listing.height / (root.file-mode ? 42px : 24px)) - 1) : 1;
+                                let next = event.text == Key.Home ? 0 : event.text == Key.End ? root.rows.length - 1 :
+                                    max(0, min(root.rows.length - 1, root.active-row + direction * delta));
+                                if event.modifiers.control && !event.modifiers.shift {
+                                    root.active-row = next;
+                                    root.reveal-listing-row();
+                                } else {
+                                    root.choose-row(next, event.modifiers.control, event.modifiers.shift);
+                                }
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        listing := ListView {
+                            accessible-role: list;
+                            accessible-label: "文件和文件夹";
+                            horizontal-scrollbar-policy: always-off;
+                            for row[index] in root.rows : Rectangle {
+                                height: root.file-mode ? 42px : 24px;
+                                background: row.chosen ? (root.dark ? #395478 : #bdddff)
+                                    : hit.has-hover ? (root.dark ? #293a4e : #edf5ff) : transparent;
+                                border-width: listing-focus.has-focus && root.active-row == index ? 1px : 0px;
+                                border-color: root.dark ? #88b9f9 : #5088ce;
+                                accessible-role: list-item;
+                                accessible-label: row.name + " " + row.kind;
+                                accessible-item-index: index;
+                                accessible-item-selectable: !row.blocked;
+                                accessible-item-selected: row.chosen;
+                                accessible-action-default => {
+                                    listing-focus.focus();
+                                    root.choose-row(index, false, false);
+                                }
+                                Text {
+                                    x: root.column-inset; width: root.name-column-width - root.column-inset; height: parent.height;
+                                    text: row.name; color: row.blocked ? root.secondary : root.ink;
+                                    vertical-alignment: center; overflow: elide; accessible-role: none;
+                                }
+                                Text {
+                                    x: root.name-column-width + root.column-inset; width: 110px; height: parent.height;
+                                    text: row.kind; color: root.secondary; vertical-alignment: center; accessible-role: none;
+                                }
+                                hit := TouchArea {
+                                    enabled: root.can-select;
+                                    property <bool> control-down;
+                                    property <bool> shift-down;
+                                    pointer-event(event) => {
+                                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                            self.control-down = event.modifiers.control;
+                                            self.shift-down = event.modifiers.shift;
+                                            listing-focus.focus();
+                                        }
+                                    }
+                                    clicked => { root.choose-row(index, self.control-down, self.shift-down); }
+                                    double-clicked => { if !self.control-down && !self.shift-down { root.activate-row(index, true); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.result-copy-mode && listing-focus.has-focus : Rectangle {
+                    x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+                    border-width: 2px; border-radius: 4px;
+                    border-color: root.dark ? #88b9f9 : #414141;
+                }
+            }
+            if !root.file-mode : HorizontalLayout {
+                spacing: 8px;
+                CheckBox {
+                    text: "显示隐藏项";
+                    checked <=> root.hidden;
+                    enabled: root.has-directory && !root.pending;
+                    toggled => { root.refresh(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "新建文件夹"; enabled: root.has-directory && !root.pending; clicked => { root.show-create(); } }
+                Button { text: "刷新"; enabled: root.has-directory && !root.pending; clicked => { root.refresh(); } }
+                Button { text: "上一页"; enabled: root.can-select && root.has-previous; clicked => { root.change-page(false); } }
+                Button { text: "下一页"; enabled: root.can-select && root.has-next; clicked => { root.change-page(true); } }
+            }
+            if root.file-mode : Rectangle {
+                height: 41px;
+                CheckBox {
+                    x: 0px; y: 3px; width: 120px; height: 32px;
+                    text: "显示隐藏项"; checked <=> root.hidden; enabled: root.has-directory && !root.pending;
+                    toggled => { root.refresh(); }
+                }
+                if !root.export-folder : ComboBox {
+                    x: 135px; y: root.export-mode ? 4px : 3px; width: parent.width - 436px; height: 32px;
+                    model: root.export-mode ? [root.export-filter] : root.program-mode ? ["应用程序"] : root.result-copy-mode ? ["所有文件"] : root.example-file ? ["正反例文件"] : root.save-title == "" ? ["XML 文件", "所有文件"] : ["文本文件"];
+                    current-index <=> root.file-filter;
+                    accessible-label: "文件类型"; enabled: root.has-directory && !root.pending;
+                    selected => { root.refresh(); }
+                }
+                Button {
+                    x: parent.width - 298px; y: 0px; width: 88px; height: 38px;
+                    text: "新建文件夹"; enabled: root.has-directory && !root.pending; clicked => { root.show-create(); }
+                }
+                Button {
+                    x: parent.width - 202px; y: 0px; width: 52px; height: 38px;
+                    text: "刷新"; enabled: root.has-directory && !root.pending; clicked => { root.refresh(); }
+                }
+                Button {
+                    x: parent.width - 142px; y: 0px; width: 64px; height: 38px;
+                    text: "上一页"; enabled: root.can-select && root.has-previous; clicked => { root.change-page(false); }
+                }
+                Button {
+                    x: parent.width - 72px; y: 0px; width: 64px; height: 38px;
+                    text: "下一页"; enabled: root.can-select && root.has-next; clicked => { root.change-page(true); }
+                }
+            }
+            if root.file-mode && !root.export-folder : HorizontalLayout {
+                height: 32px; spacing: 10px; padding-right: 3px;
+                if !root.result-copy-mode : Text { text: "文件名"; min-width: 37px; color: root.ink; vertical-alignment: center; }
+                if root.result-copy-mode : Rectangle {
+                    width: 37px;
+                    Text {
+                        x: 0px; y: 1px; width: parent.width; height: parent.height;
+                        text: "文件名"; color: root.ink; vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    LineEdit {
+                        y: root.program-mode || root.result-copy-mode ? 1px : 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> root.file-name; accessible-label: "文件名"; enabled: root.can-select;
+                        edited => { root.file-name-edited(); }
+                        accepted => { if !root.composing { root.confirm(); } }
+                    }
+                }
+            }
+            Text {
+                min-height: root.file-mode ? 18px : self.preferred-height;
+                text: root.status;
+                color: root.secondary;
+                wrap: word-wrap;
+                accessible-label: "选择状态";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                if !root.file-mode : Button { text: "添加当前文件夹"; min-width: 120px; enabled: root.can-select; clicked => { root.add-current(); } }
+                basket-button := Button {
+                    visible: !root.file-mode; enabled: !root.file-mode && !root.pending;
+                    text: "已选项目 (" + root.selected-count + ")"; min-width: root.file-mode ? 0px : 100px;
+                    clicked => { root.show-basket(); }
+                }
+                if !root.file-mode : Button { text: "清除选择"; min-width: 82px; enabled: !root.pending; clicked => { root.clear-selection(); } }
+                if root.export-folder : Rectangle {
+                    width: 123px; height: 38px;
+                    Button {
+                        x: 0px; y: 3px; width: 120px; height: 32px;
+                        text: "选择当前文件夹"; enabled: root.can-select; clicked => { root.add-current(); }
+                    }
+                }
+                Button { text: "确定"; min-width: 82px; height: root.export-folder ? 38px : root.file-mode ? 32px : self.preferred-height; enabled: root.can-select; clicked => { root.confirm(); } }
+                Button { text: "取消"; min-width: 82px; height: root.export-folder ? 38px : root.file-mode ? 32px : self.preferred-height; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}
+
+export component ExclusionBasketWindow inherits Window {
+    title: "已选项目";
+    preferred-width: 584px;
+    preferred-height: 301px;
+    min-width: 404px;
+    min-height: 201px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    background: root.dark ? #212b39 : #ffffff;
+    in property <[string]> paths;
+    in-out property <int> active-row: -1;
+    callback remove(int);
+    callback finish();
+
+    public function focus-listing() { basket-focus.focus(); }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.finish(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            PickerListFrame {
+                dark: root.dark;
+                vertical-stretch: 1;
+                basket-focus := FocusScope {
+                    key-pressed(event) => {
+                        if event.modifiers.alt || event.modifiers.meta || event.modifiers.control || event.modifiers.shift { return reject; }
+                        if event.text == Key.Delete && root.active-row >= 0 { root.remove(root.active-row); return accept; }
+                        if event.text == Key.Return { root.finish(); return accept; }
+                        if root.paths.length > 0 && (event.text == Key.UpArrow || event.text == Key.DownArrow ||
+                            event.text == Key.Home || event.text == Key.End) {
+                            root.active-row = event.text == Key.Home ? 0 : event.text == Key.End ? root.paths.length - 1 :
+                                max(0, min(root.paths.length - 1, root.active-row + (event.text == Key.UpArrow ? -1 : 1)));
+                            paths-view.ensure-row-visible(root.active-row, ScrollBehavior.instant);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    paths-view := ListView {
+                        x: 1px;
+                        y: 1px;
+                        width: parent.width - 2px;
+                        height: parent.height - 2px;
+                        accessible-role: list;
+                        accessible-label: "已选路径";
+                        horizontal-scrollbar-policy: always-off;
+                        for path[index] in root.paths : Rectangle {
+                            height: 25px;
+                            background: root.active-row == index ? (root.dark ? #395478 : #bdddff) : transparent;
+                            accessible-role: list-item;
+                            accessible-label: path;
+                            accessible-item-index: index;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: root.active-row == index;
+                            accessible-action-default => { basket-focus.focus(); root.active-row = index; }
+                            Text {
+                                x: 7px; width: parent.width - 14px; height: parent.height;
+                                text: path; color: root.dark ? #e5edf6 : #242424;
+                                vertical-alignment: center; overflow: elide; accessible-role: none;
+                            }
+                            TouchArea { clicked => { basket-focus.focus(); root.active-row = index; } }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "移除选中项"; min-width: 100px; enabled: root.active-row >= 0; clicked => { root.remove(root.active-row); } }
+                Button { text: "完成"; min-width: 76px; clicked => { root.finish(); } }
+            }
+        }
+    }
+}
+
+export component ExclusionNewFolderWindow inherits Window {
+    title: root.shortcut-source == "" ? "新建文件夹" : "确认快捷方式目标";
+    preferred-width: 346px;
+    preferred-height: 146px;
+    min-width: 320px;
+    min-height: 132px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> composing;
+    background: root.dark ? #212b39 : #ffffff;
+    in-out property <string> folder-name;
+    in property <string> shortcut-source;
+    in property <string> shortcut-target;
+    property <bool> shortcut: root.shortcut-source != "";
+    property <color> ink: root.dark ? #e5edf6 : #242424;
+    callback confirm();
+    callback cancel();
+
+    public function focus-input() { if root.shortcut { cancel-button.focus(); } else { folder-input.focus(); } }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && !root.composing { root.cancel(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            if !root.shortcut : Text { text: "文件夹名称"; color: root.ink; }
+            folder-input := LineEdit {
+                visible: !root.shortcut;
+                enabled: !root.shortcut;
+                text <=> root.folder-name;
+                accessible-label: "文件夹名称";
+                accepted => { if !root.composing { root.confirm(); } }
+            }
+            if root.shortcut : Text {
+                text: "快捷方式：" + root.shortcut-source + "\n目标文件夹：" + root.shortcut-target;
+                color: root.ink;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "确定"; min-width: 76px; clicked => { root.confirm(); } }
+                cancel-button := Button { text: "取消"; min-width: 76px; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

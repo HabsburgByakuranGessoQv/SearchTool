@@ -1,0 +1,150 @@
+import { Button, ComboBox, TextEdit, ListView, Palette } from "std-widgets.slint";
+
+export struct SuiteRow {
+    source-index: int, label: string, path: string, kind: string, count: int, state: string, details: string,
+}
+
+component Cell inherits Text {
+    vertical-alignment: center;
+    overflow: elide;
+    font-size: 14px;
+}
+
+component SortHeader inherits Button {
+    in property <int> column;
+    in property <int> order;
+    in property <string> caption;
+    in property <bool> available;
+    callback activate(int);
+    text: self.caption + (self.order == self.column ? " ↑" : self.order == -self.column ? " ↓" : "");
+    enabled: self.available;
+    accessible-label: self.caption;
+    clicked => { self.activate(self.column); }
+}
+
+export component RuleSuiteWindow inherits Window {
+    in property <int> sort-order;
+    callback sort(int);
+    in-out property <bool> closing;
+    in property <string> manifest-path;
+    in property <bool> editing;
+    in property <bool> busy;
+    in property <bool> loaded;
+    in property <bool> dirty;
+    in property <string> status;
+    in property <[SuiteRow]> rows;
+    in property <[string]> rules;
+    in-out property <int> selected: -1;
+    in-out property <int> choice: -1;
+    private property <bool> valid: selected >= 0 && selected < rows.length;
+    callback act(string);
+    callback dismiss();
+    title: editing ? "编辑样例清单" : "批量核对样本";
+    preferred-width: editing ? 984px : 1034px;
+    preferred-height: editing ? 581px : 681px;
+    min-width: 634px; min-height: editing ? 341px : 421px;
+    changed selected => {
+        if root.selected < 0 { list.content-y = 0px; }
+        else if root.selected * 30px < -list.content-y { list.content-y = -root.selected * 30px; }
+        else if (root.selected + 1) * 30px > list.visible-height - list.content-y {
+            list.content-y = min(0px,list.visible-height - (root.selected + 1) * 30px);
+        }
+    }
+    forward-focus: keys;
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            Text {
+                text: root.editing ? "选择规则并添加已保存的样本文件。这里不会修改规则或样本；另存前会检查它们是否对应，不会运行核对。" :
+                    "使用已保存的规则核对样本是否匹配，不会修改规则；次数和定位不在本次核对范围内。未确认或未执行的样本不计为通过。";
+                wrap: word-wrap;
+            }
+            if root.editing : ComboBox {
+                accessible-label: "已保存的词表规则"; enabled: !root.busy && root.rules.length > 0;
+                model: root.rules; current-index <=> root.choice;
+            }
+            Rectangle {
+                height: 30px; background: Palette.background;
+                HorizontalLayout {
+                    padding-left: 6px; spacing: 6px;
+                    if !root.editing : SortHeader { width: 49px; column: 1; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: "序号"; }
+                    SortHeader { width: root.editing ? 234px : 244px; column: 2; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: "规则"; }
+                    if root.editing : SortHeader { column: 6; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: root.sort-order == 0 ? "样例来源（顺序即执行顺序）" : "样例来源（行首数字为执行序号）"; }
+                    if !root.editing : SortHeader { width: 59px; column: 3; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: "类型"; }
+                    if !root.editing : SortHeader { width: 59px; column: 4; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: "样本"; }
+                    if !root.editing : SortHeader { column: 5; order: root.sort-order; available: !root.busy; activate(n) => { root.sort(n); } caption: "本次状态"; }
+                }
+            }
+            grid := FocusScope {
+                vertical-stretch: 1; min-height: 50px;
+                enabled: (!root.editing || !root.busy) && root.rows.length > 0;
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                        root.selected = clamp(root.selected + (event.text == Key.UpArrow ? -1 : 1),0,root.rows.length - 1);
+                        return accept;
+                    }
+                    if event.text == Key.Home || event.text == Key.End {
+                        root.selected = event.text == Key.Home ? 0 : root.rows.length - 1;
+                        return accept;
+                    }
+                    if event.text == Key.PageUp || event.text == Key.PageDown {
+                        root.selected = clamp(root.selected + (event.text == Key.PageUp ? -1 : 1) * max(1,floor(list.visible-height / 30px)),0,root.rows.length - 1);
+                        return accept;
+                    }
+                    return reject;
+                }
+                list := ListView {
+                accessible-label: "样例目标";
+                for item[i] in root.rows : row := Rectangle {
+                    height: 30px; background: root.selected == i ? Palette.selection-background : transparent;
+                    property <color> ink: root.selected == i ? Palette.selection-foreground : Palette.foreground;
+                    accessible-role: list-item; accessible-label: item.label + " " + item.path;
+                    accessible-item-index: i; accessible-item-selectable: true; accessible-item-selected: root.selected == i;
+                    accessible-action-default => { if !root.editing || !root.busy { root.selected = i; } }
+                    HorizontalLayout {
+                        padding-left: 6px; spacing: 6px;
+                        if !root.editing : Cell { width: 49px; text: item.source-index + 1; color: row.ink; }
+                        Cell { width: root.editing ? 234px : 244px; text: item.label; color: row.ink; }
+                        if root.editing : Cell { text: root.sort-order == 0 ? item.path : (item.source-index + 1) + " · " + item.path; color: row.ink; }
+                        if !root.editing : Cell { width: 59px; text: item.kind; color: row.ink; }
+                        if !root.editing : Cell { width: 59px; text: item.count; color: row.ink; }
+                        if !root.editing : Cell { text: item.state; color: row.ink; }
+                    }
+                    TouchArea { enabled: grid.enabled; clicked => { grid.focus(); root.selected = i; } }
+                }
+                }
+            }
+            if !root.editing : TextEdit {
+                accessible-label: "样例详情"; read-only: true; min-height: 140px; vertical-stretch: 1;
+                text: root.valid ? root.rows[root.selected].details : "";
+            }
+            if root.editing && root.sort-order != 0 : Button {
+                text: "恢复执行顺序显示"; enabled: !root.busy; clicked => { if root.rows.length > 0 { grid.focus(); } else { keys.focus(); } root.sort(0); }
+            }
+            Text { text: root.status; wrap: word-wrap; }
+            if root.editing : HorizontalLayout {
+                spacing: 6px; alignment: start;
+                Button { text: "添加样例文件…"; enabled: !root.busy; clicked => { root.act("add"); } }
+                Button { text: "所选改用上方规则"; enabled: !root.busy && root.valid && root.choice >= 0; clicked => { root.act("change"); } }
+                Button { text: "替换所选样例…"; enabled: !root.busy && root.valid; clicked => { root.act("replace"); } }
+                Button { text: "移除所选"; enabled: !root.busy && root.valid; clicked => { root.act("remove"); } }
+                Button { text: "上移"; enabled: !root.busy && root.valid && root.rows[root.selected].source-index > 0; clicked => { root.act("up"); } }
+                Button { text: "下移"; enabled: !root.busy && root.valid && root.rows[root.selected].source-index + 1 < root.rows.length; clicked => { root.act("down"); } }
+            }
+            HorizontalLayout {
+                spacing: 6px; alignment: start;
+                if root.editing : Button { text: "载入清单…"; enabled: !root.busy; clicked => { root.act("load"); } }
+                Button { text: root.editing ? "检查规则和样本" : "核对全部"; enabled: !root.busy && root.loaded && root.rows.length > 0; clicked => { root.act(root.editing ? "check" : "run"); } }
+                if !root.editing : Button { text: "停止"; enabled: root.busy; clicked => { root.act("stop"); } }
+                Button { text: root.editing ? "另存新清单…" : "另存结果"; enabled: !root.busy && root.loaded && root.rows.length > 0; clicked => { root.act("save"); } }
+                if root.editing : Button { text: "停止准备"; enabled: root.busy; clicked => { root.act("stop"); } }
+                Button { text: "关闭"; clicked => { root.dismiss(); } }
+            }
+        }
+    }
+}
+

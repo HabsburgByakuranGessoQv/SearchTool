@@ -1,0 +1,259 @@
+import { ControlBorder } from "../workspace/workspace-controls.slint";
+import { Button } from "std-widgets.slint";
+
+export struct RuleMenuEntry {
+    caption: string,
+    available: bool,
+    hint: string,
+}
+
+export component CurrentRuleMenu inherits Rectangle {
+    in property <bool> structure;
+    in property <[string]> explanations;
+    in property <string> owner;
+    changed owner => { if popup.is-open { root.dismiss(); } }
+    in property <bool> importing;
+    in property <bool> recovery;
+    in property <bool> management;
+    in property <bool> pending;
+    private property <bool> current: !root.importing && !root.recovery && !root.management && !root.structure;
+    in property <bool> available;
+    in property <bool> dark;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    in property <[RuleMenuEntry]> entries;
+    callback opened();
+    callback examples(bool);
+    callback recover(int);
+    in property <[RuleMenuEntry]> recovery-actions;
+    private property <[RuleMenuEntry]> children-entries: root.highlighted == 4 ? root.recovery-actions : [
+        {caption:"查看并验证样例清单…",available:true,hint:"先核对全部样例再明确运行，验证过程保留原规则。"},
+        {caption:"新建或编辑样例清单…",available:true,hint:"可视添加、调整和保存样例。"}
+    ];
+    function next-child(start:int,delta:int)->int {
+        let n=max(1,root.children-entries.length);
+        let i=Math.mod(start + delta + n,n);
+        if root.children-entries[i].available {return i;}
+        return Math.mod(i + delta + n,n);
+    }
+    private property <int> sub-index: -1;
+    function choose-example(index: int) {
+        if root.available && root.management && root.sub-index >= 0 && index >= 0 &&
+            index < root.children-entries.length && root.children-entries[index].available {
+            let recovery = root.highlighted == 4;
+            root.dismiss();
+            if recovery { root.recover(index); } else { root.examples(index == 1); }
+        }
+    }
+    callback activated(int);
+    public function restore-focus() { opener.focus(); }
+
+    private property <int> highlighted: -1;
+    private property <length> separator-gap: 5px;
+
+    function adjacent(start: int, delta: int) -> int {
+        let count = max(1, root.entries.length);
+        let first = Math.mod(start + delta + count, count);
+        let second = Math.mod(first + delta + count, count);
+        let third = Math.mod(second + delta + count, count);
+        let fourth = Math.mod(third + delta + count, count);
+        let fifth = Math.mod(fourth + delta + count, count);
+        if root.entries[first].available { return first; }
+        if root.entries[second].available { return second; }
+        if root.entries[third].available { return third; }
+        if root.entries[fourth].available { return fourth; }
+        if root.entries[fifth].available { return fifth; }
+        let sixth = Math.mod(fifth + delta + count, count);
+        let seventh = Math.mod(sixth + delta + count, count);
+        let eighth = Math.mod(seventh + delta + count, count);
+        if root.entries[sixth].available { return sixth; }
+        if root.entries[seventh].available { return seventh; }
+        if root.entries[eighth].available { return eighth; }
+        return -1;
+    }
+
+    function dismiss() {
+        popup.close();
+        opener.focus();
+    }
+
+    function choose(index: int) {
+        if root.available && index >= 0 && index < root.entries.length && root.entries[index].available {
+            if root.management && index >= 3 {
+                root.highlighted = index;
+                root.sub-index = root.next-child(-1,1);
+            } else {
+                root.dismiss();
+                root.activated(index);
+            }
+        }
+    }
+
+    changed available => { if !root.available && popup.is-open { popup.close(); } }
+
+    opener := Button {
+        width: parent.width; height: parent.height;
+        text: root.management ? (root.pending ? "管理规则集 · 待核对" : "管理规则集") : root.recovery ? "查看待处理操作…" : root.importing ? "导入" : "更多";
+        accessible-label: root.structure ? "当前条件操作" : root.management ? (root.pending ? "管理规则集 · 待核对" : "管理规则集 ▾") : root.recovery ? "查看待处理操作…" : root.importing ? "导入规则集或词表" : "当前规则更多操作";
+        enabled: root.available;
+        clicked => {
+            if popup.is-open { root.dismiss(); }
+            else {
+                opener.focus();
+                root.sub-index = -1;
+                root.highlighted = -1;
+                root.opened();
+                popup.show();
+            }
+        }
+    }
+    ControlBorder { visible: opener.visible && opener.enabled && !opener.has-focus; }
+    if !root.recovery && !(root.management && root.pending) : Text {
+        x: parent.width - 18px; width: 12px; height: parent.height;
+        text: "▾"; font-family: "Segoe UI Symbol"; font-size: 12px;
+        color: root.dark ? #e5edf6 : #24354c;
+        vertical-alignment: center; accessible-role: none;
+    }
+    popup := PopupWindow {
+        width: root.current ? 142px : root.management ? 410px : 200px;
+        height: root.current ? 175px : (root.structure ? 21px : root.management ? 11px : 6px) + Math.ceil(root.entries.length * 32.5) * 1px;
+        x: min(0px, root.viewport-width - root.absolute-position.x - self.width);
+        y: root.absolute-position.y + root.height + self.height <= root.viewport-height ? root.height :
+            (root.absolute-position.y >= self.height ? -self.height : max(-root.absolute-position.y, root.viewport-height - root.absolute-position.y - self.height));
+        close-policy: close-on-click-outside;
+        forward-focus: menu-focus;
+        menu-focus := FocusScope {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            if root.management : TouchArea { x: 200px; width: 210px; clicked => { root.dismiss(); } }
+            capture-key-pressed(event) => {
+                if root.management && root.sub-index >= 0 {
+                    if event.text == Key.Escape || event.text == Key.LeftArrow { root.sub-index = -1; return accept; }
+                    if event.text == Key.Return || event.text == " " { root.choose-example(root.sub-index); return accept; }
+                    if event.text == Key.Home || event.text == Key.End { root.sub-index = event.text == Key.Home ? root.next-child(-1,1) : root.next-child(0,-1); return accept; }
+                    if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Tab || event.text == Key.Backtab {
+                        root.sub-index = root.next-child(root.sub-index,event.text == Key.UpArrow || event.text == Key.Backtab || event.modifiers.shift ? -1 : 1); return accept;
+                    }
+                }
+                if root.management && event.text == Key.RightArrow && root.highlighted >= 3 {
+                    root.choose(root.highlighted); return accept;
+                }
+                if event.text == Key.Escape {
+                    root.dismiss();
+                    return accept;
+                }
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow { return accept; }
+                if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End ||
+                    event.text == Key.Tab || event.text == Key.Backtab {
+                    let forward = event.text == Key.DownArrow || event.text == Key.Home ||
+                        (event.text == Key.Tab && !event.modifiers.shift);
+                    let edge = forward ? -1 : root.entries.length;
+                    let from = root.highlighted < 0 || event.text == Key.Home || event.text == Key.End ? edge : root.highlighted;
+                    root.highlighted = root.adjacent(from, forward ? 1 : -1);
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == " " {
+                    root.choose(root.highlighted);
+                    return accept;
+                }
+                return reject;
+            }
+            if root.management && root.sub-index >= 0 : Rectangle {
+                x: 200px; y: max(0px,min(8px + root.highlighted * 32px,parent.height - self.height)); width: 210px; height: 7px + root.children-entries.length * 32px;
+                background: root.dark ? #212b39 : #f9f9f9;
+                border-color: root.dark ? #3b4656 : #eaeaea; border-width: 1px; border-radius: 8px;
+                accessible-role: groupbox; accessible-label: root.highlighted == 4 ? "待处理操作" : "样例验证";
+                for child[i] in root.children-entries : Rectangle {
+                    x: 1px; y: 3px + i * 32px; width: 208px; height: 32px;
+                    accessible-role: button; accessible-label: child.caption; accessible-enabled: child.available;
+                    accessible-description: child.hint;
+                    if child.hint != "" : Tooltip {
+                        Text { max-width: 320px; text: child.hint; wrap: word-wrap; }
+                    }
+                    accessible-action-default => { root.choose-example(i); }
+                    background: root.sub-index == i ? (root.dark ? #304663 : #e8e8e8) : transparent;
+                    Text { x: 13px; width: parent.width - 16px; text: child.caption; font-size: 13px;
+                        color: !child.available ? #909090 : root.dark ? #e5edf6 : #222222; vertical-alignment: center; }
+                    TouchArea {
+                        enabled: child.available; changed has-hover => { if self.has-hover { root.sub-index = i; } }
+                        clicked => { root.choose-example(i); }
+                    }
+                }
+            }
+            Rectangle {
+                x: 0px; y: 0px; width: root.current ? 142px : 200px;
+                background: root.dark ? #212b39 : #f9f9f9;
+                border-color: root.dark ? #3b4656 : #eaeaea;
+                border-width: 1px; border-radius: 8px; clip: true;
+                accessible-role: groupbox;
+                accessible-id: root.structure ? "searchtool-structure-menu" : root.management ? "searchtool-management-menu" : root.recovery ? "searchtool-recovery-menu" : root.importing ? "searchtool-import-rule-menu" : "searchtool-current-rule-menu";
+                accessible-label: root.structure ? "当前条件操作" : root.management ? "管理规则集" : root.recovery ? "待处理操作" : root.importing ? "导入规则集或词表" : "当前规则菜单";
+                if root.structure : Rectangle {
+                    for offset in [70,172,242] : Rectangle {
+                        x: 1px; y: offset * 1px; width: parent.width - 2px; height: 1px;
+                        background: root.dark ? #3b4656 : #eaeaea;
+                    }
+                }
+                if root.current || root.management : Rectangle {
+                    x: 1px; y: root.management ? 38px : 135px;
+                    width: parent.width - 2px; height: 1px;
+                    background: root.dark ? #3b4656 : #eaeaea;
+                    accessible-role: groupbox;
+                    accessible-id: "searchtool-current-rule-menu-separator";
+                }
+                for entry[index] in root.entries : Rectangle {
+                    x: 1px;
+                    y: 3px + index * 32px + Math.ceil(index / 2.0) * 1px + (root.structure ? (index >= 7 ? 3 : index >= 5 ? 2 : index >= 2 ? 1 : 0) * root.separator-gap : (root.management && index > 0) || (root.current && index == 4) ? root.separator-gap : 0px);
+                    width: parent.width - 1px; height: Math.mod(index, 2) == 0 ? 33px : 32px;
+                    background: entry.available && (option.has-hover || root.highlighted == index)
+                        ? (root.dark ? #304663 : #e8e8e8) : transparent;
+                    accessible-role: button;
+                    accessible-id: root.structure ? "searchtool-structure-menu-item" : root.management ? "searchtool-management-menu-item" : root.recovery ? "searchtool-recovery-menu-item" : root.importing ? "searchtool-import-rule-menu-item" : "searchtool-current-rule-menu-item";
+                    accessible-label: entry.caption;
+                    property <string> reason: !entry.available && index < root.explanations.length ? root.explanations[index] : entry.hint;
+                    accessible-description: self.reason;
+                    if self.reason != "" : Tooltip {
+                        Text { max-width: 320px; text: entry.hint != "" ? entry.hint : root.explanations[index]; wrap: word-wrap; }
+                    }
+                    accessible-enabled: entry.available;
+                    accessible-action-default => { root.choose(index); }
+                    forward-focus: row-focus;
+                    property <bool> keyboard-row: root.highlighted == index && entry.available;
+                    changed keyboard-row => { if self.keyboard-row && popup.is-open { row-focus.focus(); } }
+                    row-focus := FocusScope { enabled: entry.available; }
+                    if root.management && index >= 3 : Text {
+                        x: parent.width - 20px; text: "›"; color: root.dark ? #e5edf6 : #222222;
+                        vertical-alignment: center; accessible-role: none;
+                    }
+                    option := TouchArea {
+                        changed has-hover => {
+                            if self.has-hover && root.management {
+                                root.highlighted = index;
+                                root.sub-index = index >= 3 ? root.next-child(-1,1) : -1;
+                            }
+                        }
+                        enabled: entry.available;
+                        property <bool> right-armed: false;
+                        clicked => { root.choose(index); }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.cancel { self.right-armed = false; }
+                            else if event.button == PointerEventButton.right {
+                                if event.kind == PointerEventKind.down { self.right-armed = true; }
+                                else if event.kind == PointerEventKind.up {
+                                    let activate = self.right-armed && self.has-hover;
+                                    self.right-armed = false;
+                                    if activate { root.choose(index); }
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        x: 13px; y: -0.5px; width: parent.width - 17px; height: parent.height;
+                        text: entry.caption; font-size: 13px;
+                        color: root.dark ? (entry.available ? #e5edf6 : #8d9aab) : (entry.available ? #222222 : #a8a8a8);
+                        vertical-alignment: center; overflow: elide; accessible-role: none;
+                    }
+                }
+            }
+        }
+    }
+}

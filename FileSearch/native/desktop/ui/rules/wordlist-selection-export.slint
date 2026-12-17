@@ -1,0 +1,167 @@
+import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { WordListText } from "wordlist-text.slint";
+
+export struct WordListSelectionPreview {
+    title: string,
+    kind-label: string,
+    part-label: string,
+    settings: string,
+    sample: string,
+    sample-lines: int,
+    default-name: string,
+    scope-notice: string,
+}
+
+export struct WordListExportRow {
+    part: WordListSelectionPreview,
+    reason: string,
+    generated: bool,
+    chosen: bool,
+    saved: bool,
+    status: string,
+}
+
+export component WordListSelectionExportWindow inherits Window {
+    title: root.selection-only ? "导出勾选条目" : "导出词表";
+    preferred-width: 544px; preferred-height: 441px;
+    min-width: 344px; min-height: 261px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> selection-only;
+    in property <string> rule-title;
+    in property <string> scope-notice;
+    in property <[WordListExportRow]> export-rows;
+    in property <bool> has-save;
+    in property <bool> has-copy;
+    in property <bool> busy;
+    in property <string> message;
+    callback show-selection(int, WordListSelectionPreview);
+    callback toggle-part(int, bool);
+    callback start-save();
+    callback choose-path(string, string);
+    callback path-result(string);
+    callback path-error(string);
+    callback copy-settings();
+    callback reveal(int);
+    callback request-close();
+    public function focus-save() { save-button.focus(); }
+    private property <bool> can-save: !root.busy && root.has-save;
+    private property <color> ink: root.dark ? #e5edf6 : #0f213d;
+    private property <color> border: root.dark ? #445268 : #d3deed;
+    background: root.dark ? #192330 : #f4f6f8;
+
+    FocusScope {
+        width: parent.width; height: parent.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && !root.busy { root.request-close(); return accept; }
+            if event.text == Key.Return && root.can-save && !copy-button.has-focus && !close-button.has-focus && !has-reveal-focus {
+                root.start-save();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px; spacing: 0px;
+            Text { text: root.rule-title; min-height: 19px; font-size: 15px; font-weight: 650; color: root.ink; wrap: word-wrap; }
+            Rectangle { height: 4px; }
+            Text {
+                text: root.selection-only ? "按源行顺序导出当前显示的勾选项。TXT 不保存匹配设置，重新导入时请按下方设置选择。"
+                    : "TXT 只保存词表文字，不保存匹配设置；重新导入时请按下方设置选择。";
+                color: root.ink; font-size: 13px; min-height: root.selection-only ? 32px : 16px; wrap: word-wrap;
+            }
+            if root.scope-notice != "" : Text {
+                text: root.scope-notice; color: root.ink; font-size: 13px; wrap: word-wrap;
+            }
+            Rectangle { height: 10px; }
+            ScrollView {
+                vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: parts.preferred-height;
+                parts := VerticalLayout {
+                    width: parent.width; spacing: root.selection-only ? 0px : 6px;
+                    for row[index] in root.export-rows : Rectangle {
+                        height: row.reason == ""
+                            ? max(175px + max(0, row.part.sample-lines - 1) * 15px, part.preferred-height + (row.saved ? 15px : 0px))
+                            : part.preferred-height + 12px;
+                        background: root.dark ? #212b39 : #fcfcfd;
+                        border-width: 1px; border-color: root.border; border-radius: 3px;
+                        accessible-role: groupbox; accessible-label: row.part.kind-label;
+                        part := VerticalLayout {
+                            x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                            padding-left: 9px; padding-right: 9px;
+                            padding-top: 7px; padding-bottom: 7px;
+                            Text { text: row.part.kind-label; font-size: 14px; font-weight: 650; color: root.ink; }
+                            Rectangle { height: 10px; }
+                            HorizontalLayout {
+                                height: 32px; padding-left: 8px;
+                                CheckBox {
+                                    width: max(173px, self.preferred-width); text: row.part.part-label; font-weight: 600;
+                                    private property <bool> model-chosen: row.chosen;
+                                    checked: self.model-chosen;
+                                    changed model-chosen => { self.checked = self.model-chosen; }
+                                    enabled: !root.busy && !row.saved && row.reason == "";
+                                    toggled => { root.toggle-part(index, self.checked); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if row.generated : VerticalLayout {
+                                padding-left: 3px; padding-top: 4px;
+                                Text { text: "根据当前条件生成；原规则没有保存词表文件。"; color: root.ink; font-size: 13px; wrap: word-wrap; }
+                            }
+                            VerticalLayout {
+                                padding-left: 3px; padding-top: 10px; padding-bottom: 7px;
+                                Text { text: row.reason == "" ? row.part.settings : row.reason; color: root.ink; font-size: 13px; wrap: word-wrap; }
+                            }
+                            if row.reason == "" : HorizontalLayout {
+                                height: clamp(17px + row.part.sample-lines * 15px, 32px, 100px);
+                                padding-left: 3px; padding-right: 3px;
+                                WordListText {
+                                    text: row.part.sample; read-only: true; wrap: no-wrap; dark: root.dark;
+                                    content-alignment: row.part.sample-lines == 1 ? center : top;
+                                    label: row.part.kind-label + "前几条预览"; enabled: !root.busy;
+                                }
+                            }
+                            if row.status != "" : VerticalLayout {
+                                padding-left: 4px; padding-top: 7px; padding-bottom: 3px;
+                                Text { text: row.status; color: root.ink; wrap: word-wrap; accessible-live-region: polite; }
+                            }
+                            if row.saved : HorizontalLayout {
+                                height: 32px; padding-left: 3px;
+                                Button {
+                                    enabled: !root.busy; width: 106px; text: "打开所在位置";
+                                    changed has-focus => { root.has-reveal-focus = self.has-focus; }
+                                    clicked => { root.reveal(index); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.message != "" : VerticalLayout {
+                padding-top: 8px;
+                feedback := ScrollView {
+                    height: min(64px, notice.preferred-height);
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width; content-height: notice.preferred-height;
+                    notice := Text {
+                        width: feedback.visible-width; text: root.message; color: root.ink;
+                        wrap: word-wrap; accessible-live-region: polite;
+                    }
+                }
+            }
+            Rectangle { height: 3px; }
+            HorizontalLayout {
+                padding-left: 3px; padding-right: 3px; height: 32px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                copy-button := Button { width: 106px; text: "复制匹配设置"; enabled: !root.busy && root.has-copy;
+                    clicked => { root.copy-settings(); } }
+                close-button := Button { width: 76px; text: "关闭"; enabled: !root.busy; clicked => { root.request-close(); } }
+                save-button := Button { width: 100px; text: "另存 TXT…"; primary: true; enabled: root.can-save;
+                    clicked => { root.start-save(); } }
+            }
+            Rectangle { height: 3px; }
+        }
+    }
+    private property <bool> has-reveal-focus;
+}

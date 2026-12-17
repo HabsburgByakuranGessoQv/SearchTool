@@ -1,0 +1,150 @@
+import { Button, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+export enum WordListPatternAction { add, up, down, remove, change-kind, text, minimum, maximum }
+export struct WordListPatternPart { kind: int, text: string, minimum: string, maximum: string }
+
+component PatternRow inherits Rectangle {
+    in property <int> mode;
+    in property <bool> enabled;
+    in property <bool> split;
+    in property <bool> can-up;
+    in property <bool> can-down;
+    in property <bool> can-remove;
+    in property <int> index;
+    in property <int> focus-index;
+    in property <int> focus-field;
+    in property <int> focus-generation;
+    in property <WordListPatternPart> part;
+    in property <color> ink;
+    callback edit(WordListPatternAction, string) -> bool;
+
+    private property <bool> visual: root.mode == 3;
+    private property <bool> word: root.mode == 2;
+    private property <bool> literal: root.part.kind == 0;
+    private property <length> kind-width: root.visual ? 124px : 105px;
+    private property <length> counts-width: 167px;
+    private property <length> controls-width: 135px;
+    private property <int> kind-draft;
+    private property <string> text-draft;
+    private property <string> minimum-draft;
+    private property <string> maximum-draft;
+
+    function sync() {
+        if root.kind-draft != root.part.kind { root.kind-draft = root.part.kind; }
+        if root.text-draft != root.part.text { root.text-draft = root.part.text; }
+        if root.minimum-draft != root.part.minimum { root.minimum-draft = root.part.minimum; }
+        if root.maximum-draft != root.part.maximum { root.maximum-draft = root.part.maximum; }
+    }
+    init => { root.sync(); }
+    changed part => { root.sync(); }
+    changed focus-generation => {
+        if root.focus-index == root.index && root.enabled {
+            if root.focus-field == 2 && root.visual { minimum.focus(); }
+            else if root.focus-field == 3 && root.visual { maximum.focus(); }
+            else if root.word || (root.literal && (root.focus-field == 1 || !root.visual)) { value.focus(); }
+            else { kind.focus(); }
+        }
+    }
+
+    kind := ComboBox {
+        visible: !root.word; enabled: root.enabled;
+        x: 0px; y: 0px; width: root.kind-width; height: 32px;
+        accessible-label: root.visual ? "片段类型" : "名称样式片段种类";
+        model: root.visual ? ["固定文字", "数字 0–9", "多语言数字"] : ["文字", "任意长度", "一个字符位置", "词语开头", "词语结尾"];
+        current-index <=> root.kind-draft;
+        selected => { root.edit(WordListPatternAction.change-kind, "\{self.current-index}"); }
+    }
+    value := LineEdit {
+        visible: root.literal; enabled: root.enabled;
+        x: root.word ? 0px : root.kind-width + 6px; y: 0px; height: 32px;
+        width: root.visual ? 130px : max(50px, parent.width - root.controls-width - 6px - self.x);
+        accessible-label: root.visual ? "固定文字" : root.word ? "词内样式文字" : "名称样式文字";
+        text <=> root.text-draft;
+        edited => { if !root.edit(WordListPatternAction.text, self.text) { root.text-draft = root.part.text; } }
+    }
+    HorizontalLayout {
+        visible: root.visual;
+        x: root.split ? 0px : root.kind-width + 6px + (root.literal ? 136px : 0px);
+        y: root.split ? 36px : 0px;
+        width: root.counts-width; height: 32px; spacing: 5px;
+        Text { text: "次数"; color: root.ink; vertical-alignment: center; }
+        minimum := LineEdit {
+            width: 42px; enabled: root.enabled; accessible-label: "最少次数";
+            text <=> root.minimum-draft;
+            edited => { if !root.edit(WordListPatternAction.minimum, self.text) { root.minimum-draft = root.part.minimum; } }
+        }
+        Text { text: "至"; color: root.ink; vertical-alignment: center; }
+        maximum := LineEdit {
+            width: 42px; enabled: root.enabled; accessible-label: "最多次数";
+            text <=> root.maximum-draft;
+            edited => { if !root.edit(WordListPatternAction.maximum, self.text) { root.maximum-draft = root.part.maximum; } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    HorizontalLayout {
+        x: root.visual ? (root.split ? root.counts-width : root.kind-width + 6px + (root.literal ? 136px : 0px) + root.counts-width) :
+            parent.width - root.controls-width;
+        y: root.visual && root.split ? 36px : 0px;
+        width: root.controls-width; height: 32px; spacing: 6px;
+        Button { text: "↑"; accessible-label: root.visual ? "上移此片段" : "上移"; width: 35px; enabled: root.enabled && root.can-up; clicked => { root.edit(WordListPatternAction.up, ""); } }
+        Button { text: "↓"; accessible-label: root.visual ? "下移此片段" : "下移"; width: 34px; enabled: root.enabled && root.can-down; clicked => { root.edit(WordListPatternAction.down, ""); } }
+        Button { text: "移除"; accessible-label: root.visual ? "移除此片段" : "移除"; width: 54px; enabled: root.enabled && root.can-remove; clicked => { root.edit(WordListPatternAction.remove, ""); } }
+    }
+}
+
+export component WordListPatternEditor inherits Rectangle {
+    in property <int> mode;
+    in property <bool> enabled;
+    in property <color> ink;
+    in property <[WordListPatternPart]> parts;
+    in property <length> available-height;
+    out property <length> editor-height: min(220px, root.content-height, max(0px, root.available-height));
+    callback edit(WordListPatternAction, int, string) -> bool;
+
+    private property <int> focus-index: -1;
+    private property <int> focus-field;
+    private property <int> focus-generation;
+    private property <bool> split: root.mode == 3 && root.width < 590px;
+    private property <length> row-height: root.split ? 74px : 38px;
+    private property <length> intro-height: root.mode == 3 ? 6px : 24px;
+    private property <length> content-height: root.intro-height + root.parts.length * root.row-height + 32px;
+
+    public function focus-part(index: int, field: int) {
+        if root.parts.length == 0 { add.focus(); }
+        else {
+            root.focus-index = clamp(index, 0, root.parts.length - 1);
+            root.focus-field = field;
+            viewport.content-y = clamp(-root.intro-height - root.focus-index * root.row-height, min(0px, viewport.height - root.content-height), 0px);
+            root.focus-generation += 1;
+        }
+    }
+
+    viewport := ScrollView {
+            width: parent.width; height: parent.height;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: root.content-height;
+            Text {
+                visible: root.mode != 3;
+                y: 2px; width: viewport.visible-width; height: 16px;
+                text: root.mode == 2 ? "文字片段之间可有字母、数字或下划线，不跨空格和换行" : "按顺序组合名称中的文字和可变部分";
+                color: root.ink; vertical-alignment: center; overflow: elide;
+            }
+            for part[index] in root.parts : PatternRow {
+                mode: root.mode; enabled: root.enabled; split: root.split; ink: root.ink;
+                part: part; index: index; x: 3px; width: viewport.visible-width - 6px; height: root.row-height;
+                y: root.intro-height + index * root.row-height;
+                can-up: root.mode != 3 || index > 0;
+                can-down: root.mode != 3 || index < root.parts.length - 1;
+                can-remove: root.mode != 3 || root.parts.length > 1;
+                focus-index: root.focus-index; focus-field: root.focus-field; focus-generation: root.focus-generation;
+                edit(action, text) => { return root.edit(action, index, text); }
+            }
+            add := Button {
+                x: 3px; y: root.intro-height + root.parts.length * root.row-height;
+                text: "添加片段"; width: 80px; height: 32px;
+                enabled: root.enabled && (root.mode != 3 || root.parts.length < 12);
+                clicked => { root.edit(WordListPatternAction.add, 0, ""); }
+            }
+    }
+}

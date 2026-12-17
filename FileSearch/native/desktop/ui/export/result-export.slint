@@ -1,0 +1,952 @@
+import { Button, LineEdit, CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
+import { ChoiceHint, TypeChoice } from "../search/type-choice.slint";
+import { IndexPanelAction } from "../index/input-index.slint";
+
+export struct ExportContrast {
+    active: bool,
+    window: color,
+    text: color,
+    face: color,
+    face-text: color,
+    disabled: color,
+    highlight: color,
+    highlight-text: color,
+}
+
+component ExportButton inherits Rectangle {
+    in property <ExportContrast> contrast;
+    in property <bool> dark;
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-width: button.min-width;
+    min-height: button.min-height;
+    forward-focus: button;
+    pointer := TouchArea {
+        width: root.width; height: root.height;
+        button := Button {
+            width: parent.width; height: parent.height;
+            text: root.text; primary: root.primary; enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+    }
+    if root.contrast.active : Rectangle {
+        background: root.primary && root.enabled ? root.contrast.highlight : root.contrast.face;
+        border-radius: 3px;
+        border-width: button.pressed ? 2px : 1px;
+        border-color: root.enabled ? root.contrast.text : root.contrast.disabled;
+        if button.has-focus : Rectangle {
+            x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+            border-width: 1px;
+            border-color: root.primary ? root.contrast.highlight-text : root.contrast.face-text;
+        }
+        Text {
+            text: root.text;
+            horizontal-alignment: center; vertical-alignment: center;
+            color: !root.enabled ? root.contrast.disabled : root.primary ? root.contrast.highlight-text : root.contrast.face-text;
+            accessible-role: none;
+        }
+    }
+    if root.dark && !root.contrast.active : Rectangle {
+        background: !root.enabled ? #272d37
+            : button.pressed ? (root.primary ? #78a9fb : #304561)
+            : pointer.has-hover ? (root.primary ? #a6c9ff : #2c3748)
+            : root.primary ? #8cb8ff : #212631;
+        border-radius: 3px;
+        border-width: button.has-focus ? 2px : 1px;
+        border-color: button.has-focus ? #93c4ff
+            : root.primary ? (root.enabled ? self.background : #465269) : #79879d;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            horizontal-alignment: center; vertical-alignment: center;
+            color: !root.enabled ? #a2adc0 : root.primary ? #152238 : #ecf0f6;
+            accessible-role: none;
+        }
+    }
+}
+
+component ExportCheckBox inherits Rectangle {
+    in property <ExportContrast> contrast;
+    in property <string> text;
+    in property <string> help;
+    in property <string> help-continuation;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    min-width: check-box.min-width;
+    min-height: check-box.min-height;
+    forward-focus: check-box;
+    check-box := CheckBox {
+        width: parent.width; height: parent.height;
+        text: root.text; enabled: root.enabled; checked <=> root.checked;
+        accessible-description: root.help + root.help-continuation;
+    }
+    if root.contrast.active : Rectangle {
+        background: root.contrast.window;
+        border-width: check-box.has-focus ? 1px : 0px;
+        border-color: root.contrast.text;
+        Rectangle {
+            width: 18px; height: 18px;
+            x: 0px; y: (parent.height - self.height) / 2;
+            background: root.checked && root.enabled ? root.contrast.highlight : root.contrast.window;
+            border-width: 1px;
+            border-color: root.enabled ? root.contrast.text : root.contrast.disabled;
+            if root.checked : Path {
+                x: 3px; y: 4px; width: 12px; height: 10px;
+                commands: "M 0.75 5 L 4.5 8.75 L 11.25 1.25";
+                stroke: root.enabled ? root.contrast.highlight-text : root.contrast.disabled;
+                stroke-width: 1.5px;
+            }
+        }
+        Text {
+            x: 30px; width: parent.width - self.x;
+            text: root.text; font-size: check-box.font-size; font-weight: check-box.font-weight;
+            vertical-alignment: center; accessible-role: none;
+            color: root.enabled ? root.contrast.text : root.contrast.disabled;
+        }
+    }
+    if root.help != "" : Tooltip {
+        text: root.help-continuation == "" ? @markdown("\{root.help}")
+            : @markdown("\{root.help}  \n\{root.help-continuation}");
+    }
+}
+
+component ReportToggleRow inherits Rectangle {
+    in property <string> caption;
+    in property <string> help;
+    in property <string> help-continuation;
+    in property <bool> enabled;
+    in property <ExportContrast> contrast;
+    in-out property <bool> checked;
+    height: 36px;
+    ExportCheckBox {
+        x: 8px; y: 6px; width: parent.width - 16px; height: 32px;
+        text: root.caption; checked <=> root.checked; enabled: root.enabled;
+        contrast: root.contrast; help: root.help; help-continuation: root.help-continuation;
+    }
+}
+
+component ReportField inherits Rectangle {
+    in property <int> slot;
+    in property <int> columns;
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> enabled;
+    in property <bool> dark;
+    in property <ExportContrast> contrast;
+    in-out property <bool> checked;
+    x: 8px + mod(root.slot, root.columns) * 136px;
+    y: 5px + floor(root.slot / root.columns) * 44px;
+    width: 120px; height: 32px;
+    border-width: keyboard.has-focus && root.enabled ? 1px : 0px;
+    border-color: root.contrast.active ? root.contrast.text : root.dark ? #91b9ff : #005a9e;
+    border-radius: 4px;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
+    accessible-action-default => { root.toggle(); }
+    forward-focus: keyboard;
+
+    function toggle() { if root.enabled { root.checked = !root.checked; } }
+
+    Rectangle {
+        x: 1px; y: (parent.height - self.height) / 2;
+        width: 20px; height: 20px; border-radius: 4px;
+        border-width: root.contrast.active || !root.checked ? 1px : 0px;
+        border-color: root.contrast.active ? (root.enabled ? root.contrast.text : root.contrast.disabled)
+            : root.enabled ? (root.dark ? #a3b1c2 : #878787) : (root.dark ? #555f6c : #b8b8b8);
+        background: root.contrast.active ? (root.checked && root.enabled ? root.contrast.highlight : root.contrast.window)
+            : root.checked ? (root.enabled ? (root.dark ? #91b9ff : #005a9e) : (root.dark ? #53647a : #aeb4bb))
+            : (root.dark ? #212b39 : #f3f4f6);
+        if root.checked : Path {
+            x: 4px; y: 5px; width: 12px; height: 10px;
+            commands: "M 0.75 5 L 4.5 8.75 L 11.25 1.25";
+            stroke: root.contrast.active ? (root.enabled ? root.contrast.highlight-text : root.contrast.disabled)
+                : root.dark && root.enabled ? #142033 : white;
+            stroke-width: 1.5px;
+        }
+    }
+    Text {
+        x: 30px; y: -2px; width: parent.width - self.x; height: parent.height;
+        text: root.text; font-size: 13px; vertical-alignment: center;
+        color: root.contrast.active ? (root.enabled ? root.contrast.text : root.contrast.disabled)
+            : root.enabled ? (root.dark ? #edf2fa : #172637) : (root.dark ? #8492a3 : #767676);
+        accessible-role: none;
+    }
+    keyboard := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return { root.toggle(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { enabled: root.enabled; clicked => { keyboard.focus(); root.toggle(); } }
+}
+
+export struct ExportLineEdit { text: string, caret: int }
+
+component ContextLineInput inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled <=> input.enabled;
+    in property <color> ink;
+    in property <color> muted;
+    in property <color> panel;
+    in property <color> line;
+    in property <color> accent;
+    in-out property <string> text <=> input.text;
+    private property <string> accepted-text;
+    callback limit-edit(string, string) -> ExportLineEdit;
+
+    init => { root.accepted-text = root.text; }
+    function commit-edit(value: string) {
+        let edit = root.limit-edit(root.accepted-text, value);
+        root.accepted-text = edit.text;
+        root.text = edit.text;
+        if edit.caret >= 0 { input.set-selection-offsets(edit.caret, edit.caret); }
+    }
+
+    width: 40px; height: 32px;
+    background: root.panel;
+    border-radius: 3px; border-width: 1px;
+    border-color: input.has-focus ? root.accent : root.line;
+    clip: true;
+    forward-focus: input;
+    accessible-role: text-input; accessible-label: root.label; accessible-value <=> root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(value) => { if root.enabled { root.commit-edit(value); } }
+    accessible-action-set-selection-offsets(anchor, cursor) => { input.set-selection-offsets(anchor, cursor); }
+
+    ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            MenuItem { title: "撤销"; activated => { input.undo(); } }
+            MenuSeparator { }
+            MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
+            MenuItem { title: "粘贴"; activated => { input.paste(); } }
+            MenuItem { title: "全选"; enabled: root.text != ""; activated => { input.select-all(); } }
+        }
+        input := TextInput {
+            x: 5px; width: parent.width - 10px; height: parent.height;
+            single-line: true; vertical-alignment: center; accessible-role: none;
+            color: root.enabled ? root.ink : root.muted;
+            edited => { root.commit-edit(self.text); }
+        }
+    }
+}
+
+export struct ExportScopeLabels {
+    filtered: string,
+    all: string,
+    selected: string,
+    description: string,
+}
+
+component ExportChoice inherits TypeChoice {
+    in property <ExportContrast> contrast;
+    in property <bool> dark;
+    label: "导出格式";
+    min-width: 160px;
+    height: 32px;
+    horizontal-stretch: 1;
+    popup-width: self.width;
+    popup-below-gap: root.contrast.active ? 1px : 4px;
+    popup-top-inset: root.contrast.active ? 6px : 4px;
+    row-height: root.contrast.active ? 36.25px : 36px;
+    select-on-wheel: true;
+    ink: root.contrast.active ? root.contrast.text : root.dark ? #e5edf6 : #24354c;
+    panel: root.contrast.active ? root.contrast.window : root.dark ? #212b39 : #ffffff;
+    line: root.contrast.active ? root.contrast.text : root.dark ? #3b4656 : #dce3ed;
+    highlight: root.contrast.active ? root.contrast.highlight : root.dark ? #32465d : #e7f0fa;
+    highlight-ink: root.contrast.active ? root.contrast.highlight-text : root.ink;
+    outline-highlight: root.contrast.active;
+    item-text-inset: root.contrast.active ? 12px : 10px;
+    disabled-ink: root.contrast.active ? root.contrast.disabled : root.ink;
+    disabled-opacity: root.contrast.active ? 1 : 0.55;
+}
+
+component ReportTitleEdit inherits Rectangle {
+    in property <ExportContrast> contrast;
+    in property <bool> dark;
+    in property <bool> enabled <=> input.enabled;
+    in-out property <string> text;
+    private property <bool> can-clear: root.enabled && input.has-focus && root.text != "";
+    callback limit-edit(string, string) -> ExportLineEdit;
+    height: 32px;
+    min-width: 160px;
+    horizontal-stretch: 1;
+    border-width: input.has-focus ? 2px : 1px;
+    border-radius: 4px;
+    border-color: root.contrast.active ? (input.has-focus ? root.contrast.highlight : root.contrast.text)
+        : input.has-focus ? (root.dark ? #91b9ff : #245a98) : (root.dark ? #3b4656 : #dce3ed);
+    background: root.contrast.active ? (root.enabled ? root.contrast.window : root.contrast.face)
+        : root.dark ? #212b39 : #ffffff;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: "报告标题（可选）";
+    accessible-value <=> root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(value) => { if root.enabled { root.commit(value); } }
+    accessible-action-set-selection-offsets(anchor, cursor) => { input.set-selection-offsets(anchor, cursor); }
+
+    changed text => { if input.text != root.text { input.text = root.text; } }
+
+    function commit(value: string) {
+        let edit = root.limit-edit(root.text, value);
+        root.text = edit.text;
+        if input.text != edit.text { input.text = edit.text; }
+        if edit.caret >= 0 { input.set-selection-offsets(edit.caret, edit.caret); }
+    }
+
+    function clear() {
+        root.commit("");
+        input.focus();
+    }
+
+    Rectangle {
+        x: 9px; width: max(0px, parent.width - (root.can-clear ? 36px : 18px)); height: parent.height;
+        clip: true;
+        ContextMenuArea {
+            enabled: root.enabled;
+            Menu {
+                MenuItem { title: "撤销"; activated => { input.undo(); } }
+                MenuItem { title: "重做"; activated => { input.redo(); } }
+                MenuSeparator { }
+                MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
+                MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
+                MenuItem { title: "粘贴"; activated => { input.paste(); } }
+                MenuItem { title: "全选"; enabled: root.text != ""; activated => { input.select-all(); } }
+            }
+            input := TextInput {
+                private property <length> scroll-x;
+                x: clamp(self.scroll-x, min(0px, parent.width - self.width), 0px);
+                width: max(parent.width, self.preferred-width + self.text-cursor-width);
+                height: parent.height;
+                single-line: true;
+                text: root.text;
+                vertical-alignment: center;
+                accessible-role: none;
+                color: root.contrast.active ? (root.enabled ? root.contrast.text : root.contrast.disabled)
+                    : root.enabled ? (root.dark ? #e5edf6 : #24354c) : (root.dark ? #a3b4c7 : #61748a);
+                selection-background-color: root.contrast.active ? root.contrast.highlight : root.dark ? #35678e : #91c3e4;
+                selection-foreground-color: root.contrast.active ? root.contrast.highlight-text : root.dark ? #ffffff : #24354c;
+                edited => { root.commit(self.text); }
+                cursor-position-changed(position) => {
+                    if position.x + self.x < 0px { self.scroll-x = -position.x; }
+                    else if position.x + self.x > parent.width - self.text-cursor-width {
+                        self.scroll-x = parent.width - position.x - self.text-cursor-width;
+                    }
+                }
+            }
+        }
+    }
+    if root.can-clear : Rectangle {
+        x: parent.width - 28px; y: 2px;
+        width: 24px; height: parent.height - 4px;
+        background: root.contrast.active && clear-touch.has-hover ? root.contrast.highlight : transparent;
+        accessible-role: button;
+        accessible-label: "清除报告标题";
+        accessible-action-default => { root.clear(); }
+        Path {
+            width: 12px; height: 12px;
+            commands: "M 1 1 L 11 11 M 11 1 L 1 11";
+            stroke: root.contrast.active ? (clear-touch.has-hover ? root.contrast.highlight-text : root.contrast.text)
+                : (root.dark ? #e5edf6 : #24354c);
+            stroke-width: 1px;
+        }
+        clear-touch := TouchArea { clicked => { root.clear(); } }
+    }
+}
+
+export component ResultExportWindow inherits Window {
+    title: "导出结果";
+    preferred-width: 524px; preferred-height: 421px;
+    min-width: 324px; min-height: 221px;
+    in property <string> ui-font;
+    callback show-content-hint(ChoiceHint) -> bool;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <ExportContrast> contrast;
+    in property <string> revision;
+    in property <bool> advanced;
+    in property <bool> rule-trial;
+    in property <bool> report-available;
+    in property <int> selected-count;
+    in property <bool> choosing-folder;
+    private property <bool> busy: root.choosing-folder || root.export-running;
+    private property <color> ink: root.contrast.active ? root.contrast.text : root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.contrast.active ? root.contrast.text : root.dark ? #a3b4c7 : #61748a;
+    private property <color> panel: root.contrast.active ? root.contrast.window : root.dark ? #212b39 : #ffffff;
+    private property <color> line: root.contrast.active ? root.contrast.text : root.dark ? #3b4656 : #dce3ed;
+    private property <color> accent: root.contrast.active ? root.contrast.highlight : root.dark ? #91b9ff : #245a98;
+    private property <color> hover: root.contrast.active ? root.contrast.face : root.dark ? #32465d : #e7f0fa;
+    private property <physical-length> device-pixel-ratio: 1px;
+    private property <physical-length> footer-gap: 6px;
+    private property <bool> standard-at-125-percent: !root.advanced && abs(root.device-pixel-ratio / 1phx - 1.25) < 0.001;
+    // Move the focusable rectangles by the measured pixel while preserving their widths.
+    private property <length> contrast-control-inset: root.standard-at-125-percent && root.contrast.active ? 1phx : 0px;
+    // Match the legacy text baseline at 120 DPI without changing its measured glyph width.
+    private property <length> export-error-baseline-inset: root.standard-at-125-percent ? 2phx : 0px;
+    background: root.advanced || root.contrast.active ? root.panel : (root.dark ? #181b21 : #f4f6f8);
+    in property <ExportScopeLabels> scope-labels;
+    private property <string> no-selection: "请先在结果中选择要导出的项目。";
+    private property <string> clipboard-help: "结果表格复制后可直接粘贴到表格软件。";
+    private property <string> annotations-help: "导出同一标记时点的原扫描观察处理信息，不把旧已查看";
+    private property <string> annotations-help-continuation: "标记应用到重新检查的内容。";
+    private property <string> report-unavailable-reason: "此次查找没有正文条件。";
+    private property <string> report-unavailable-formats: "可导出结果表格、显示位置或文件副本。";
+    private property <string> report-unavailable: root.report-available ? ""
+        : root.report-unavailable-reason + root.report-unavailable-formats;
+    in-out property <string> export-status: "";
+    in-out property <string> export-error: "";
+    private property <bool> error-announcement-pending;
+    private property <string> status-text: root.export-status != "" ? root.export-status
+        : !root.advanced && root.export-scope == 2 && root.selected-count == 0 ? root.no-selection
+        : !root.advanced ? root.report-unavailable : "";
+    in-out property <bool> export-running: false;
+    in-out property <bool> export-cancel-requested: false;
+    in-out property <int> export-scope: 0;
+    in-out property <int> export-format: 0;
+    in-out property <int> export-content: 0;
+    in-out property <int> choice-format: 0;
+    in-out property <bool> copy-to-clipboard: false;
+    in-out property <bool> report-expanded;
+    out property <int> effective-format: root.advanced ? root.export-format
+        : root.export-content == 0 ? 0 : root.export-content == 1 ? 15
+        : root.export-content == 2 ? 10 + root.choice-format : 5 + root.choice-format;
+    in property <bool> export-deferred-counts;
+    in-out property <bool> export-complete-counts: true;
+    in-out property <string> report-title: "";
+    in-out property <bool> report-path: true;
+    in-out property <bool> report-position: true;
+    in-out property <bool> report-word: true;
+    in-out property <bool> report-context: true;
+    in-out property <bool> report-rules: true;
+    in-out property <bool> report-alternative: true;
+    in-out property <int> report-kind: 0;
+    in-out property <bool> report-configured: false;
+    in-out property <bool> report-merge-actual: false;
+    in-out property <bool> include-annotations: false;
+    in property <bool> annotations-available;
+    in-out property <bool> report-full: false;
+    in-out property <string> report-before: "0";
+    in-out property <string> report-after: "0";
+    callback limit-export-edit(string, string, int) -> ExportLineEdit;
+    private property <bool> report-styled: root.advanced ? root.export-format >= 10 : root.export-content == 2;
+    private property <bool> copies: root.effective-format == 5 || root.effective-format == 6;
+    private property <bool> enter-destination: root.advanced;
+    in-out property <int> copy-layout: 1;
+    in-out property <int> copy-conflict: 0;
+    in-out property <int> copy-parents: 0;
+    in-out property <bool> copy-metadata: true;
+    in-out property <string> export-folder: "";
+    in-out property <string> export-name: "查找结果";
+    callback pick-export();
+    callback export-results();
+    callback cancel-export();
+    callback request-close();
+    public function focus-scope() { scope.focus(); }
+    public function reset-scroll() { fields.content-y = 0px; }
+    public function show-export-error(message: string) {
+        if root.export-error == message { root.error-announcement-pending = true; }
+        root.export-error = message;
+    }
+    Timer {
+        interval: 120ms;
+        running: root.error-announcement-pending;
+        triggered => { root.error-announcement-pending = false; }
+    }
+    changed export-error => {
+        if root.export-error == "" { root.error-announcement-pending = false; }
+    }
+    changed export-scope => { root.export-error = ""; }
+    changed choice-format => { root.export-error = ""; }
+    changed report-kind => { root.export-error = ""; }
+    changed export-content => {
+        root.export-error = "";
+        root.choice-format = 0;
+        if root.export-content == 3 { root.copy-to-clipboard = false; }
+    }
+
+    FocusScope {
+        width: parent.width; height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape && !root.busy { root.request-close(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px; spacing: 8px;
+            padding-right: root.advanced ? 16px : 19px;
+            padding-bottom: root.advanced ? 16px : 19px;
+            VerticalLayout {
+                padding-bottom: root.advanced ? 0px : 6px;
+                Text { text: "选择导出范围和内容"; font-size: 15px; font-weight: 650; color: root.ink; }
+            }
+            fields := ScrollView {
+                vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: options.preferred-height;
+                options := VerticalLayout {
+                    width: fields.visible-width;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    VerticalLayout {
+                        spacing: root.advanced ? 8px : 6px;
+                        HorizontalLayout {
+                            spacing: root.advanced ? 8px : 3px;
+                            Text { text: "范围"; width: 64px; color: root.ink; vertical-alignment: center; }
+                            scope := TypeChoice {
+                                choices: root.advanced ? ["当前完整筛选视图","当前快照全部结果（按路径）","跨页已选结果"]
+                                    : [root.scope-labels.filtered, root.scope-labels.all, root.scope-labels.selected];
+                                hints: root.advanced ? [root.scope-labels.description, root.scope-labels.description, root.scope-labels.description]
+                                    : ["", "", root.selected-count == 0 ? root.no-selection : ""];
+                                disabled-choice: !root.advanced && root.selected-count == 0 ? 2 : -1;
+                                current-index <=> root.export-scope;
+                                label: "导出范围";
+                                height: 32px;
+                                horizontal-stretch: 1;
+                                viewport-height: root.height;
+                                popup-width: root.advanced ? self.width + 10px : self.width;
+                                popup-below-gap: root.advanced ? 2px : 4px;
+                                ink: root.ink; panel: root.panel; line: root.line;
+                                highlight: root.contrast.active ? root.contrast.highlight : root.hover;
+                                highlight-ink: root.contrast.active ? root.contrast.highlight-text : root.ink;
+                                disabled-ink: root.contrast.active ? root.contrast.disabled : root.ink;
+                                disabled-opacity: root.contrast.active ? 1 : 0.55;
+                                enabled: !root.busy;
+                            }
+                        }
+                        if !root.advanced : HorizontalLayout {
+                            spacing: 3px;
+                            Text { text: "内容"; width: 64px; color: root.ink; vertical-alignment: center; }
+                            TypeChoice {
+                                choices: ["结果表格", "显示位置", "内容报告", "文件副本"];
+                                hints: ["", "内部文件使用包含它的压缩包或邮件中的显示位置。", root.report-unavailable,
+                                    "按固定结果范围核对并复制文件；文件夹只保存空目录。"];
+                                disabled-choice: root.report-available ? -1 : 2;
+                                disabled-item-tooltip: @markdown("\{root.report-unavailable-reason}  \n\{root.report-unavailable-formats}");
+                                current-index <=> root.export-content;
+                                label: "导出内容";
+                                current-hint: root.report-unavailable;
+                                focus-items-on-hover: true;
+                                align-first-focus: true;
+                                focus-rim-top-offsets: root.standard-at-125-percent ? [0px, -1phx, 0px, 1phx]
+                                    : abs(root.device-pixel-ratio / 1phx - 1) < 0.001 ? [0px, 0px, 1phx, 1phx] : [];
+                                hint-offset-y: root.standard-at-125-percent ? -1phx : 0px;
+                                last-hint-offset-y: 1px;
+                                show-focused-hint(hint) => { return root.show-content-hint(hint); }
+                                high-contrast-hint: root.contrast.active;
+                                dark-hint: root.dark;
+                                height: 32px;
+                                horizontal-stretch: 1;
+                                viewport-width: root.width;
+                                viewport-height: root.height;
+                                popup-width: self.width;
+                                popup-below-gap: 4px;
+                                ink: root.ink; panel: root.panel; line: root.line;
+                                popup-panel: root.contrast.active ? root.panel : root.dark ? #2c2c2c : #f9f9f9;
+                                highlight: root.contrast.active ? root.contrast.highlight : root.hover;
+                                highlight-ink: root.contrast.active ? root.contrast.highlight-text : root.ink;
+                                disabled-ink: root.contrast.active ? root.contrast.disabled : root.ink;
+                                disabled-opacity: root.contrast.active ? 1 : 0.55;
+                                enabled: !root.busy;
+                                selected => { root.export-status = ""; }
+                            }
+                        }
+                        if !root.advanced : HorizontalLayout {
+                            spacing: 3px + root.contrast-control-inset;
+                            padding-right: -root.contrast-control-inset;
+                            padding-top: root.contrast-control-inset;
+                            padding-bottom: -root.contrast-control-inset;
+                            Text { text: "格式"; width: 64px; color: root.ink; vertical-alignment: center; }
+                            if root.export-content < 2 : ExportChoice {
+                                choices: root.export-content == 0 ? ["CSV"] : ["纯文本"];
+                                contrast: root.contrast; dark: root.dark; viewport-height: root.height;
+                                enabled: !root.busy;
+                                selected => { root.export-status = ""; }
+                            }
+                            if root.export-content == 2 : ExportChoice {
+                                choices: ["分组文本", "CSV", "TSV", "XML", "HTML"];
+                                contrast: root.contrast; dark: root.dark; viewport-height: root.height;
+                                current-index <=> root.choice-format;
+                                enabled: !root.busy;
+                                selected => { root.export-status = ""; }
+                            }
+                            if root.export-content == 3 : ExportChoice {
+                                choices: ["ZIP 压缩包", "新文件夹"];
+                                contrast: root.contrast; dark: root.dark; viewport-height: root.height;
+                                current-index <=> root.choice-format;
+                                enabled: !root.busy;
+                                selected => { root.export-status = ""; }
+                            }
+                        }
+                        if root.advanced : HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "格式"; width: 64px; color: root.ink; vertical-alignment: center; }
+                            ComboBox { model: ["CSV 表格","TSV 表格","JSONL 原始记录","TXT 历史命中报告","JSONL 历史命中报告","ZIP 文件副本","目录文件副本","JSONL 完整读取文本","JSONL 关键词汇总","JSONL 逐文件关键词","TXT 分组报告","CSV 内容报告","TSV 内容报告","XML 内容报告","HTML 内容报告"]; current-index <=> root.export-format; accessible-label: "导出格式"; enabled: !root.busy; }
+                        }
+                    }
+                    if !root.advanced && !root.copies && !root.report-styled : ExportCheckBox {
+                        text: "复制到剪贴板"; checked <=> root.copy-to-clipboard; enabled: !root.busy; contrast: root.contrast;
+                        help: root.clipboard-help;
+                    }
+                    if !root.advanced && root.report-styled : ReportToggleRow {
+                        caption: "复制到剪贴板"; checked <=> root.copy-to-clipboard; enabled: !root.busy;
+                        contrast: root.contrast; help: root.clipboard-help;
+                    }
+                    if root.export-deferred-counts && root.effective-format < 2 : ExportCheckBox {
+                        text: "补全命中次数"; checked <=> root.export-complete-counts; enabled: !root.busy; contrast: root.contrast;
+                    }
+                    if root.annotations-available && (root.effective-format < 2 || (root.advanced && root.report-styled)) : ExportCheckBox {
+                        text: "包含处理标记与备注"; checked <=> root.include-annotations; enabled: !root.busy; contrast: root.contrast;
+                        help: root.annotations-help; help-continuation: root.annotations-help-continuation;
+                    }
+                    if !root.advanced && root.report-styled && root.annotations-available : ReportToggleRow {
+                        caption: "包含处理标记与备注"; checked <=> root.include-annotations; enabled: !root.busy;
+                        contrast: root.contrast; help: root.annotations-help; help-continuation: root.annotations-help-continuation;
+                    }
+                    if root.report-styled && !root.advanced : VerticalLayout {
+                        padding-top: 6px;
+                        IndexPanelAction {
+                            height: 40px;
+                            caption: "报告选项"; left-aligned: true;
+                            ink: root.contrast.active ? root.contrast.face-text : root.ink;
+                            panel: root.contrast.active ? root.contrast.face : root.panel; line: root.line;
+                            highlight: root.hover;
+                            accessible-expandable: true; accessible-expanded: root.report-expanded;
+                            enabled: !root.busy;
+                            clicked => { root.report-expanded = !root.report-expanded; }
+                            accessible-action-expand => { if !root.busy { root.report-expanded = !root.report-expanded; } }
+                            Path {
+                                x: parent.width - 22px; y: (parent.height - self.height) / 2;
+                                width: 12px; height: 7px;
+                                commands: root.report-expanded ? "M 1 6 L 6 1 L 11 6" : "M 1 1 L 6 6 L 11 1";
+                                stroke: root.contrast.active ? root.contrast.face-text : root.muted; stroke-width: 1px;
+                            }
+                        }
+                    }
+                    if root.report-styled && (root.advanced || root.report-expanded) : VerticalLayout {
+                        spacing: root.advanced ? 6px : 5px;
+                        padding-left: root.advanced ? 0px : 12px;
+                        padding-right: root.advanced ? 0px : 12px;
+                        padding-top: root.advanced ? 0px : 4px;
+                        if !root.advanced : Text { text: "报告内容"; color: root.ink; }
+                        HorizontalLayout {
+                            padding-left: root.advanced ? 0px : 3px + root.contrast-control-inset;
+                            padding-right: -root.contrast-control-inset;
+                            if !root.advanced : ExportChoice {
+                                choices: ["命中明细", "关键词汇总", "按文件关键词"];
+                                label: "报告内容";
+                                popup-top-inset: root.contrast.active ? 6px - root.contrast-control-inset : 4px;
+                                contrast: root.contrast; dark: root.dark; viewport-height: root.height;
+                                current-index <=> root.report-kind; enabled: !root.busy;
+                            }
+                            if root.advanced : ComboBox {
+                                model: ["正文命中", "关键词汇总", "逐文件关键词"];
+                                current-index <=> root.report-kind; accessible-label: "报告内容"; enabled: !root.busy;
+                            }
+                        }
+                        if root.report-kind != 0 && root.advanced : CheckBox { text: "按配置词聚合"; checked <=> root.report-configured; enabled: !root.busy; }
+                        if !root.advanced : VerticalLayout {
+                            padding-top: 2px - root.contrast-control-inset;
+                            Text { text: "标题（可选）"; color: root.ink; }
+                        }
+                        HorizontalLayout {
+                            padding-left: root.advanced ? 0px : 3px + root.contrast-control-inset;
+                            padding-right: -root.contrast-control-inset;
+                            if !root.advanced : ReportTitleEdit {
+                                text <=> root.report-title; enabled: !root.busy;
+                                contrast: root.contrast; dark: root.dark;
+                                limit-edit(previous, proposed) => { return root.limit-export-edit(previous, proposed, 256); }
+                            }
+                            if root.advanced : LineEdit {
+                                text <=> root.report-title; accessible-label: "报告标题"; enabled: !root.busy;
+                            }
+                        }
+                        if root.report-kind != 0 && !root.advanced : Rectangle {
+                            height: keyword-note.preferred-height;
+                            keyword-note := Text {
+                                x: 0px; y: 0px; width: min(parent.width, 300px); height: parent.height;
+                                text: "按配置词归属统计，原值和显示值合并计入词合计。实际匹配词可重叠，不能直接相加；未确认的文件会单独提示。";
+                                wrap: word-wrap; color: root.ink;
+                            }
+                        }
+                        if root.report-kind != 0 && !root.advanced : ExportCheckBox {
+                            text: "合并相同实际文字（跨规则）";
+                            help: "按实际文字精确合并，同一逻辑位置跨规则只计一次；保";
+                            help-continuation: "留配置词来源分项，分项可能重叠。";
+                            checked <=> root.report-merge-actual; enabled: !root.busy; contrast: root.contrast;
+                        }
+                        if !root.advanced && root.report-kind == 0 : Text { text: "包含内容"; color: root.ink; }
+                        if root.report-kind==0 && !root.advanced : report-fields := Rectangle {
+                            private property <int> columns: max(1, floor(self.width / 136px));
+                            height: ceil(6 / self.columns) * 44px;
+                            ReportField { slot: 0; columns: report-fields.columns; text: "位置"; label: "位置"; checked <=> root.report-path; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                            ReportField { slot: 1; columns: report-fields.columns; text: "命中位置"; checked <=> root.report-position; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                            ReportField { slot: 2; columns: report-fields.columns; text: "命中文字"; checked <=> root.report-word; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                            ReportField { slot: 3; columns: report-fields.columns; text: "命中摘录"; checked <=> root.report-context; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                            ReportField { slot: 4; columns: report-fields.columns; text: "匹配规则"; checked <=> root.report-rules; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                            ReportField { slot: 5; columns: report-fields.columns; text: "另一种显示"; checked <=> root.report-alternative; enabled: !root.busy; dark: root.dark; contrast: root.contrast; }
+                        }
+                        if root.report-kind==0 && root.advanced : HorizontalLayout {
+                            spacing: 6px;
+                            CheckBox { text: "位置"; accessible-label: "报告位置"; checked <=> root.report-path; enabled: !root.busy; }
+                            CheckBox { text: "命中位置"; checked <=> root.report-position; enabled: !root.busy; }
+                            CheckBox { text: "命中文字"; checked <=> root.report-word; enabled: !root.busy; }
+                        }
+                        if root.report-kind==0 && root.advanced : HorizontalLayout {
+                            spacing: 6px;
+                            CheckBox { text: "命中摘录"; checked <=> root.report-context; enabled: !root.busy; }
+                            CheckBox { text: "匹配规则"; checked <=> root.report-rules; enabled: !root.busy; }
+                            CheckBox { text: "另一种显示"; checked <=> root.report-alternative; enabled: !root.busy; }
+                        }
+                        if root.report-kind==0 : ExportCheckBox { text: root.advanced ? "完整前后文" : "完整行和前后文"; checked <=> root.report-full; enabled: !root.busy; contrast: root.contrast; }
+                        if root.report-kind == 0 && !root.advanced : HorizontalLayout {
+                            alignment: start; spacing: 4px;
+                            Text { text: "前"; color: root.ink; vertical-alignment: center; }
+                            ContextLineInput {
+                                text <=> root.report-before; label: "命中前行数"; enabled: !root.busy && root.report-full;
+                                ink: root.ink; muted: root.contrast.active ? root.contrast.disabled : root.muted; panel: root.panel; line: root.line; accent: root.accent;
+                                limit-edit(previous, proposed) => { return root.limit-export-edit(previous, proposed, 3); }
+                            }
+                            Text { text: "行，后"; color: root.ink; vertical-alignment: center; }
+                            ContextLineInput {
+                                text <=> root.report-after; label: "命中后行数"; enabled: !root.busy && root.report-full;
+                                ink: root.ink; muted: root.contrast.active ? root.contrast.disabled : root.muted; panel: root.panel; line: root.line; accent: root.accent;
+                                limit-edit(previous, proposed) => { return root.limit-export-edit(previous, proposed, 3); }
+                            }
+                            Text { text: "行"; color: root.ink; vertical-alignment: center; }
+                        }
+                        if root.report-kind == 0 && root.advanced : HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "前"; color: root.ink; vertical-alignment: center; }
+                            LineEdit { width: 68px; text <=> root.report-before; accessible-label: "前行数"; enabled: !root.busy && root.report-full; }
+                            Text { text: "行，后"; color: root.ink; vertical-alignment: center; }
+                            LineEdit { width: 68px; text <=> root.report-after; accessible-label: "后行数"; enabled: !root.busy && root.report-full; }
+                            Text { text: "行"; color: root.ink; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                    if root.enter-destination : Text { text: "保存目录"; color: root.ink; font-weight: 600; }
+                    if root.enter-destination : HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.export-folder; accessible-label: "导出目录"; placeholder-text: "请选择本机文件夹"; enabled: !root.busy; horizontal-stretch: 1; }
+                        Button { text: "选择目录…"; accessible-label: "选择导出目录"; enabled: !root.busy; clicked => { root.pick-export(); } }
+                    }
+                    if root.enter-destination : HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: root.effective-format==6 ? "新目录名" : "新文件名"; width: 104px; color: root.ink; }
+                        LineEdit { text <=> root.export-name; accessible-label: "导出文件名"; enabled: !root.busy; horizontal-stretch: 1; }
+                        Text { text: root.effective-format==0 || root.effective-format==11 ? ".csv" : root.effective-format==1 || root.effective-format==12 ? ".tsv" : root.effective-format==3 || root.effective-format==10 ? ".txt" : root.effective-format==5 ? ".zip" : root.effective-format==6 ? "" : root.effective-format==13 ? ".xml" : root.effective-format==14 ? ".html" : ".jsonl"; color: root.muted; }
+                    }
+                    if root.advanced && root.copies : Rectangle {
+                        background: root.panel; border-width: 1px; border-color: root.line; border-radius: 5px;
+                        VerticalLayout {
+                            padding: 8px; spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "目录布局"; width: 100px; color: root.ink; }
+                                ComboBox { model: ["按顺序编号平铺","按查找来源保留层级","保留共同目录以下层级","原文件名平铺"]; current-index <=> root.copy-layout; enabled: !root.busy; }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "名称冲突"; width: 100px; color: root.ink; }
+                                ComboBox { model: ["自动添加后缀","发现重名则停止"]; current-index <=> root.copy-conflict; enabled: !root.busy && root.copy-layout!=0; }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "父文件和内部项"; width: 100px; color: root.ink; }
+                                ComboBox { model: ["两者都保留","同时选中时优先内部项","同时选中时优先父文件"]; current-index <=> root.copy-parents; enabled: !root.busy; }
+                            }
+                            CheckBox { text: "保留普通文件时间和属性"; checked <=> root.copy-metadata; enabled: !root.busy; }
+                            Text { text: root.effective-format==5 ? "ZIP 保留可表示的修改时间和 DOS 属性；精确时间见清单。" : "普通文件保留观察到的三种时间和 DOS 属性；内部项仅保留已知修改时间。"; color: root.muted; wrap: word-wrap; }
+                        }
+                    }
+                    if root.advanced : Text { text: root.export-format<3 ? "包含其他页，保留结果状态、原始计数及内部成员身份。表格保护公式样式文本，JSONL 保留原始字段。" : root.export-format<5 || root.report-styled ? "报告重新核对历史命中及上下文。未完整或不适用的记录明确标注，证据传输失败时保留现有文件。" : root.export-format==7 ? "输出有已确认命中的读取器文本、读取范围和命中位置，不是原始文件。部分读取和无命中项明确标注。" : root.export-format>=8 ? "按相同实际文字合并逻辑位置，保留配置词及规则来源分项（分项可能重叠）。未完整确认的项目不作为零命中；不重新统计原任务。" : "目录不会递归扩大复制范围。原路径、内部成员身份及省略项目见文件清单；来源无法确认时整批不发布。"; color: root.muted; wrap: word-wrap; }
+                    if root.advanced : Text { text: root.copies ? (root.export-format==5 ? "ZIP 自动支持 ZIP64；最多 100,000 项。" : "目录副本最多 10,000 项。") + " 每批源文件及清单最多 16 GiB，内部成员单项最多 1 GiB。不覆盖已有目标。目录失败保留暂存。" : "每批最多 100,000 项、1 GiB；报告证据累计亦限 1 GiB，关键词单项证据最多 512 MiB。完成后才发布新文件，不覆盖已有文件。"; color: root.muted; wrap: word-wrap; }
+                }
+            }
+            if root.status-text != "" || root.export-error != "" : status-view := ScrollView {
+                height: min(72px, feedback.preferred-height);
+                vertical-stretch: 0;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: feedback.preferred-height;
+                feedback := VerticalLayout {
+                    width: status-view.visible-width;
+                    if root.status-text != "" && root.status-text != root.export-error : VerticalLayout {
+                        padding-top: root.advanced ? 0px : 6px;
+                        padding-bottom: root.advanced ? 0px : 4px;
+                        Text {
+                            text: root.status-text;
+                            color: root.contrast.active ? root.contrast.text : root.advanced ? root.accent : root.dark ? #b6c1d3 : #49566a;
+                            wrap: word-wrap;
+                            accessible-live-region: polite;
+                        }
+                    }
+                    if root.export-error != "" : VerticalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 6px + root.export-error-baseline-inset;
+                        Text {
+                            text: root.export-error;
+                            accessible-id: "searchtool-export-options-error";
+                            font-size: 13px;
+                            color: root.contrast.active ? root.contrast.text : root.dark ? #ffaca3 : #a62b24;
+                            wrap: word-wrap;
+                            accessible-live-region: root.error-announcement-pending ? AccessibleLiveness.off : AccessibleLiveness.polite;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: root.advanced ? 6px : floor(root.footer-gap / 1phx) * 1phx;
+                height: 32px;
+                Rectangle { horizontal-stretch: 1; }
+                if root.export-running : Button { text: "取消导出"; enabled: !root.export-cancel-requested; clicked => { root.cancel-export(); } }
+                ExportButton {
+                    text: "取消"; width: 76px; enabled: !root.busy;
+                    dark: root.dark && !root.advanced; contrast: root.contrast; clicked => { root.request-close(); }
+                }
+                ExportButton {
+                    text: !root.advanced && root.copy-to-clipboard ? "复制" : "导出…"; width: 96px; primary: true;
+                    dark: root.dark && !root.advanced; contrast: root.contrast;
+                    enabled: !root.busy && (!root.enter-destination || (root.export-folder != "" && root.export-name != ""))
+                        && (root.export-scope != 2 || root.selected-count > 0)
+                        && (root.advanced || !root.report-styled || root.report-available);
+                    clicked => { root.export-results(); }
+                }
+            }
+        }
+    }
+}
+
+export component ResultCopyOptionsWindow inherits Window {
+    title: root.zip ? "ZIP 文件副本选项" : "复制到新文件夹";
+    preferred-width: 464px; preferred-height: 431px;
+    min-width: 324px; min-height: 241px;
+    in property <string> ui-font;
+    default-font-family: root.ui-font;
+    in property <bool> dark;
+    in property <bool> zip;
+    in property <string> error;
+    in-out property <string> folder-name: "检索文件";
+    in-out property <int> layout-index;
+    in-out property <int> conflict-index;
+    in-out property <int> parents-index;
+    in-out property <bool> metadata: true;
+
+    callback limit-name(string) -> string;
+    callback choose();
+    callback cancel();
+
+    private property <color> ink: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #61748a;
+    private property <color> line: root.dark ? #3b4656 : #dce3ed;
+    background: root.dark ? #212b39 : #ffffff;
+
+    public function focus-first() {
+        body.content-y = 0px;
+        if root.zip { layout.focus(); } else { name.focus(); name.select-all(); }
+    }
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        capture-key-pressed(event) => {
+            if event.text == Key.Return && (layout.has-focus || conflict.has-focus || parents.has-focus) {
+                root.choose(); return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return && !cancel-button.has-focus { root.choose(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+            Text { text: root.title; font-size: 15px; font-weight: 600; color: root.ink; wrap: word-wrap; }
+            Text { text: "只处理已确认的结果范围；下一步才选择保存位置。"; font-size: 12px; color: root.muted; wrap: word-wrap; }
+            Rectangle { height: 4px; }
+            body := ScrollView {
+                min-height: 0px;
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: fields.preferred-height;
+                fields := VerticalLayout {
+                    width: body.visible-width;
+                    height: self.preferred-height;
+                    spacing: 4px;
+                    if !root.zip : Text { text: "新文件夹名"; color: root.ink; }
+                    name := LineEdit {
+                        visible: !root.zip;
+                        height: root.zip ? 0px : 32px;
+                        accessible-label: "副本文件夹名";
+                        text <=> root.folder-name;
+                        edited(value) => {
+                            let limited = root.limit-name(value);
+                            if limited != value { self.text = limited; }
+                        }
+                        accepted => { root.choose(); }
+                    }
+                    if !root.zip : Rectangle { height: 4px; }
+                    Text { text: "目录布局"; font-size: 14px; font-weight: 600; color: root.ink; }
+                    layout := ComboBox {
+                        accessible-label: "副本目录布局";
+                        model: ["按扫描来源保留层级", "保留共同目录以下的层级", "全部文件平铺"];
+                        current-index <=> root.layout-index;
+                    }
+                    Rectangle { height: 4px; }
+                    Text { text: "副本内重名"; font-size: 14px; font-weight: 600; color: root.ink; }
+                    conflict := ComboBox {
+                        accessible-label: "副本重名处理";
+                        model: ["自动编号，全部保留", "停止本批，不发布"];
+                        current-index <=> root.conflict-index;
+                    }
+                    Rectangle { height: 4px; }
+                    Text { text: "同时选中父文件和内部项时"; font-size: 14px; font-weight: 600; color: root.ink; }
+                    parents := ComboBox {
+                        accessible-label: "父文件和内部项选择";
+                        model: ["两者都保留", "只保留内部项", "只保留父文件"];
+                        current-index <=> root.parents-index;
+                    }
+                    Rectangle { height: 4px; }
+                    CheckBox {
+                        text: root.zip ? "保留 ZIP 支持的修改时间及普通属性" : "保留普通文件时间及普通属性";
+                        checked <=> root.metadata;
+                    }
+                    Text {
+                        text: root.zip ? "接下来选择 ZIP 文件位置。父子项选项只处理本次范围内同时存在的项目，不额外加入父文件。文件夹不展开；NTFS 权限和备用数据流不复制。"
+                            : "接下来选择父目录。只新建文件夹，不合并或覆盖已有目录。父子项只处理范围内同时存在的项目，不额外加入父文件。文件夹不展开；NTFS 权限和备用数据流不复制。";
+                        font-size: 12px; color: root.muted; wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: root.line; }
+            if root.error != "" : feedback := ScrollView {
+                height: min(64px, problem.preferred-height);
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: problem.preferred-height;
+                problem := Text {
+                    width: feedback.visible-width; text: root.error;
+                    color: root.dark ? #ff9b8f : #a32d21;
+                    wrap: word-wrap;
+                    accessible-live-region: polite;
+                }
+            }
+            HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                padding-right: 3px;
+                Rectangle { horizontal-stretch: 1; }
+                cancel-button := Button { text: "取消"; width: 76px; clicked => { root.cancel(); } }
+                Button { text: "选择位置"; width: 90px; primary: true; clicked => { root.choose(); } }
+            }
+        }
+    }
+}

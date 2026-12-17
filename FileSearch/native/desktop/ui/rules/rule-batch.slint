@@ -1,0 +1,78 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+
+export component RuleBatchWindow inherits Window {
+    title: "批量启停规则集";
+    preferred-width: 424px; preferred-height: 461px;
+    min-width: 332px; min-height: 164px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in property <[string]> names;
+    in property <[bool]> marked;
+    in property <int> current;
+    in property <string> header;
+    in property <bool> has-selection;
+    callback pick(int, bool, bool, bool);
+    callback finish(int);
+    public function start() { keyboard.focus(); list.ensure-row-visible(0, ScrollBehavior.instant); }
+    changed current => { if root.current >= 0 { list.ensure-row-visible(root.current, ScrollBehavior.instant); } }
+    background: Palette.background;
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.finish(-1); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px; spacing: 8px;
+            Text { text: root.header; wrap: word-wrap; color: Palette.foreground; accessible-live-region: polite; }
+            keyboard := FocusScope {
+                vertical-stretch: 1;
+                key-pressed(e) => {
+                    if e.modifiers.control && (e.text == "a" || e.text == "A") { root.pick(-1,false,false,false); return accept; }
+                    if e.text == " " { root.pick(root.current, e.modifiers.control, e.modifiers.shift, false); return accept; }
+                    if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Home || e.text == Key.End
+                            || e.text == Key.PageUp || e.text == Key.PageDown {
+                        root.pick(clamp(e.text == Key.Home ? 0 : e.text == Key.End ? root.names.length - 1 :
+                            root.current + (e.text == Key.UpArrow ? -1 : e.text == Key.DownArrow ? 1 :
+                            (e.text == Key.PageUp ? -1 : 1) * max(1, floor(self.height / 26px) - 1)), 0, root.names.length - 1),
+                            e.modifiers.control, e.modifiers.shift, e.modifiers.control && !e.modifiers.shift);
+                        return accept;
+                    }
+                    return reject;
+                }
+                Rectangle {
+                    border-width: 1px; border-color: keyboard.has-focus ? #4478ac : #b9c5d5;
+                    list := ListView {
+                        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                        accessible-role: AccessibleRole.list; accessible-label: "选择要批量启停的规则集";
+                        for name[i] in root.names : Rectangle {
+                            height: 26px;
+                            accessible-role: list-item; accessible-label: name;
+                            accessible-item-selectable: true; accessible-item-selected: root.marked[i];
+                            accessible-action-default => { keyboard.focus(); root.pick(i,false,false,false); }
+                            background: root.marked[i] ? #2869a5 : hit.has-hover ? #7aa6d52a : transparent;
+                            border-width: keyboard.has-focus && i == root.current ? 1px : 0px; border-color: Palette.foreground;
+                            Text { x: 6px; width: parent.width - 12px; text: name; overflow: elide;
+                                vertical-alignment: center; color: root.marked[i] ? white : Palette.foreground; }
+                            hit := TouchArea {
+                                pointer-event(e) => {
+                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                        keyboard.focus(); root.pick(i, e.modifiers.control, e.modifiers.shift, false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 6px;
+                Button { text: "全选"; clicked => { root.pick(-1,false,false,false); } }
+                Button { text: "启用所选"; enabled: root.has-selection; clicked => { root.finish(1); } }
+                Button { text: "停用所选"; enabled: root.has-selection; clicked => { root.finish(0); } }
+                Button { text: "取消"; clicked => { root.finish(-1); } }
+            }
+        }
+    }
+}

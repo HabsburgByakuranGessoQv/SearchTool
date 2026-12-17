@@ -1,0 +1,233 @@
+import { Button, CheckBox, ComboBox, ScrollView, StandardListView, TextEdit } from "std-widgets.slint";
+
+export enum SegmentOperation { add-name, add-any, move-up, move-down, remove, edit, apply-edit, cancel-edit, commit-name }
+
+component SegmentTextField inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> enabled <=> input.enabled;
+    in-out property <string> text <=> input.text;
+    callback edited;
+    callback accepted;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-value <=> input.text;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(value) => { input.text = value; root.edited(); }
+    accessible-action-set-selection-offsets(anchor, focus) => { input.set-selection-offsets(anchor, focus); }
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: input.has-focus ? (root.dark ? #78aee9 : #0065ad) : (root.dark ? #8796ab : #697c9c);
+    background: root.dark ? #212b39 : #ffffff;
+    input := TextInput {
+        x: 12px; width: max(0px, parent.width - 24px); height: parent.height;
+        single-line: true;
+        vertical-alignment: center;
+        color: root.dark ? #eef3fa : #172334;
+        selection-background-color: root.dark ? #35678e : #91c3e4;
+        selection-foreground-color: root.dark ? #ffffff : #172334;
+        accessible-role: none;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+}
+
+export component SegmentedLocationWindow inherits Window {
+    title: "按目录分段展开";
+    preferred-width: 684px;
+    preferred-height: 611px;
+    min-width: 464px;
+    min-height: 451px;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    default-font-size: 13px;
+    in property <bool> dark;
+    background: root.dark ? #212b39 : #ffffff;
+    private property <color> ink: root.dark ? #eef3fa : #1d2a3c;
+    in-out property <string> anchor <=> anchor-input.text;
+    in-out property <string> name <=> name-input.text;
+    in-out property <int> mode <=> mode-choice.current-index;
+    in-out property <bool> match-case <=> case-choice.checked;
+    in-out property <int> selected <=> layer-list.current-item;
+    in-out property <bool> repeat <=> repeat-choice.checked;
+    in property <bool> definition-only;
+    in-out property <string> advanced-text;
+    in-out property <bool> advanced-open;
+    in property <[StandardListViewItem]> rows;
+    in property <string> preview;
+    in property <string> status;
+    in property <string> adopt-label: "添加这些具体位置";
+    in property <bool> reading;
+    in property <bool> closing;
+    in property <bool> applying;
+    in property <bool> can-adopt;
+    private property <bool> editable: !root.closing && !root.applying;
+
+    callback inputs-changed(bool);
+    callback change-line(SegmentOperation);
+    callback pick-anchor();
+    callback expand();
+    callback adopt();
+    callback dismiss();
+    callback preview-finished([string], string);
+    callback adopt-finished(string);
+    public function focus-anchor() { anchor-input.focus(); }
+    public function focus-name() { name-input.focus(); }
+    changed advanced-open => { controls.content-y = 0px; }
+    changed preview => { preview-box.content-x = 0px; preview-box.content-y = 0px; }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 0px;
+        Text { text: "从哪个文件夹开始"; color: root.ink; height: 19px; vertical-alignment: center; }
+        HorizontalLayout {
+            height: 36px;
+            padding-top: 5px;
+            spacing: 5px;
+            anchor-input := SegmentTextField {
+                height: 32px; enabled: root.editable; horizontal-stretch: 1;
+                dark: root.dark;
+                accessible-label: "起始文件夹";
+                edited => { root.inputs-changed(false); }
+            }
+            Button { text: "选择文件夹…"; width: 96px; enabled: root.editable; clicked => { root.pick-anchor(); } }
+        }
+        VerticalLayout {
+            padding-top: 10px; padding-bottom: 5px;
+            Text {
+                text: "按顺序添加文件夹名称；名称不固定时，添加“任意一层”。";
+                color: root.ink; wrap: word-wrap;
+            }
+        }
+        controls := ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            height: min(235px, layer-controls.preferred-height);
+            content-width: self.visible-width;
+            content-height: layer-controls.preferred-height;
+            layer-controls := VerticalLayout {
+                width: parent.content-width;
+                spacing: 5px;
+                HorizontalLayout {
+                    height: 36px; spacing: 5px;
+                    mode-choice := ComboBox {
+                        width: 112px; height: 32px;
+                        cross-axis-self-alignment: center;
+                        model: ["名称相同", "名称开头是", "名称结尾是", "名称包含"];
+                        enabled: root.editable; accessible-label: "文件夹名称匹配方式";
+                    }
+                    name-input := SegmentTextField {
+                        height: 32px; min-width: 0px; horizontal-stretch: 1; enabled: root.editable;
+                        cross-axis-self-alignment: center;
+                        dark: root.dark;
+                        accessible-label: "要添加的文件夹名称";
+                        accessible-description: "输入名称后按回车添加；编辑时按回车应用修改。";
+                        edited => { root.inputs-changed(false); }
+                        accepted => { root.change-line(SegmentOperation.commit-name); }
+                    }
+                    Button { text: "添加名称"; width: 76px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.add-name); } }
+                    Button { text: "任意一层"; width: 76px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.add-any); } }
+                }
+                case-choice := CheckBox {
+                    text: "区分大小写"; enabled: root.editable; height: 24px;
+                    accessible-description: "添加名称时使用；编辑已有层级后，可将修改应用到所选项。";
+                }
+                FocusScope {
+                    height: min(110px, max(75px, root.rows.length * 41px));
+                    capture-key-pressed(event) => {
+                        if root.editable && root.selected >= 0 && !event.modifiers.control && !event.modifiers.shift
+                            && !event.modifiers.alt && !event.modifiers.meta {
+                            if event.text == Key.Return { root.change-line(SegmentOperation.edit); return accept; }
+                            if event.text == Key.Delete { root.change-line(SegmentOperation.remove); return accept; }
+                        }
+                        return reject;
+                    }
+                    layer-list := StandardListView {
+                        width: parent.width; height: parent.height;
+                        model: root.rows;
+                        enabled: root.editable;
+                        accessible-label: "文件夹层级，按顺序排列";
+                        accessible-description: "选择层级后按回车编辑，按 Delete 移除。";
+                        item-pointer-event(index, event, position) => {
+                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                self.focus();
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 32px; alignment: start; spacing: 5px;
+                    Button { text: "上移"; width: 52px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.move-up); } }
+                    Button { text: "下移"; width: 52px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.move-down); } }
+                    Button { text: "编辑所选"; width: 76px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.edit); } }
+                    Button {
+                        text: "应用修改"; width: 76px; enabled: root.editable;
+                        accessible-description: "先选择并编辑层级，调整名称、匹配方式或大小写后应用。";
+                        clicked => { root.change-line(SegmentOperation.apply-edit); }
+                    }
+                    Button { text: "取消编辑"; width: 76px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.cancel-edit); } }
+                    Button { text: "移除"; width: 52px; enabled: root.editable; clicked => { root.change-line(SegmentOperation.remove); } }
+                }
+                Rectangle {
+                    height: 27px;
+                    border-radius: 3px; border-width: 1px; border-color: root.dark ? #596677 : #e0e6ef;
+                    background: header-focus.has-focus ? (root.dark ? #304663 : #e6f0fc) : transparent;
+                    forward-focus: header-focus;
+                    accessible-role: button; accessible-label: "高级写法"; accessible-enabled: root.editable;
+                    accessible-expandable: true; accessible-expanded: root.advanced-open;
+                    accessible-description: "保留已有的高级目录条件；普通操作可直接在上方添加。";
+                    accessible-action-default => { if root.editable { root.advanced-open = !root.advanced-open; } }
+                    header-focus := FocusScope {
+                        enabled: root.editable;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == " " {
+                                root.advanced-open = !root.advanced-open;
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                    TouchArea { enabled: root.editable; clicked => { root.advanced-open = !root.advanced-open; header-focus.focus(); } }
+                    Text { x: 9px; height: parent.height; color: root.ink; text: "高级写法"; vertical-alignment: center; accessible-role: none; }
+                    Path {
+                        x: parent.width - 19px; y: (parent.height - self.height) / 2;
+                        width: 10px; height: 5px;
+                        viewbox-width: 10; viewbox-height: 5;
+                        stroke: root.ink; stroke-width: 1px; fill: transparent;
+                        MoveTo { x: 0; y: root.advanced-open ? 5 : 0; }
+                        LineTo { x: 5; y: root.advanced-open ? 0 : 5; }
+                        LineTo { x: 10; y: root.advanced-open ? 5 : 0; }
+                    }
+                }
+                if root.advanced-open : Text {
+                    text: "每行一层：=名称，!名称（区分大小写），~单层正则，^单层正则（区分大小写）。正则匹配完整名称，不支持回溯。";
+                    color: root.ink; wrap: word-wrap;
+                }
+                if root.advanced-open : TextEdit {
+                    height: 100px;
+                    text <=> root.advanced-text; read-only: !root.editable;
+                    accessible-label: "高级目录条件，每行一层";
+                    edited => { root.inputs-changed(true); }
+                }
+            }
+        }
+        preview-box := TextEdit {
+            text: root.preview; read-only: true; wrap: no-wrap;
+            min-height: 70px; vertical-stretch: 1; accessible-label: "展开预览，具体目录";
+        }
+        VerticalLayout {
+            padding-top: 8px; padding-bottom: 4px;
+            repeat-choice := CheckBox {
+                text: root.definition-only ? "保存到当前公共组，跟随组启停；预览不会开始扫描。" :
+                    "每次开始重新展开（本次表单最多保存一组；历史任务不变）";
+                height: 26px; enabled: root.editable && !root.definition-only;
+                toggled => { root.inputs-changed(false); }
+            }
+        }
+        Text { text: root.status; color: root.ink; min-height: 16px; wrap: word-wrap; }
+        HorizontalLayout {
+            padding-top: 10px; alignment: end; spacing: 5px;
+            Button { text: "展开预览"; width: 74px; height: 32px; enabled: root.editable && !root.reading; clicked => { root.expand(); } }
+            Button { text: root.adopt-label; min-width: root.adopt-label == "保存动态定义" ? 98px : 120px; height: 32px; enabled: root.editable && root.can-adopt; clicked => { root.adopt(); } }
+            Button { text: "取消/关闭"; width: 79px; height: 32px; enabled: !root.applying && !root.closing; clicked => { root.dismiss(); } }
+        }
+    }
+}

@@ -1,0 +1,284 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { DialogFooterButton } from "../rules/wordlist-examples.slint";
+
+export struct ThumbnailChoice {
+    label: string,
+    detail: string,
+    available: bool,
+}
+
+export struct ThumbnailCard {
+    name: string,
+    path: string,
+    image: image,
+    status: string,
+}
+
+export component ThumbnailScopeWindow inherits Window {
+    title: "查看缩略图";
+    preferred-width: 444px;
+    preferred-height: 371px;
+    min-width: 304px;
+    min-height: 201px;
+    in property <bool> dark;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    background: root.dark ? #212b39 : #f2f4f6;
+    in property <[ThumbnailChoice]> choices;
+    in-out property <int> selected: -1;
+    private property <int> focus-request;
+    private property <bool> show-focus-cue;
+    private property <color> ink: root.dark ? #e5edf6 : #182638;
+    private property <color> muted: root.dark ? #bcc9da : #344967;
+    callback confirm-scope(int);
+    callback cancel();
+
+    public function focus-options() {
+        root.show-focus-cue = root.selected == 0;
+        scope-scroll.content-y = 0px;
+        root.focus-request += 1;
+    }
+
+    function choose(index: int) {
+        root.selected = index;
+        root.focus-request += 1;
+    }
+
+    function move-choice(step: int) {
+        root.show-focus-cue = true;
+        let a = mod(root.selected + step, 4);
+        let b = mod(a + step, 4);
+        let c = mod(b + step, 4);
+        if root.choices[a].available { root.choose(a); }
+        else if root.choices[b].available { root.choose(b); }
+        else if root.choices[c].available { root.choose(c); }
+    }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Tab || event.text == Key.Backtab { root.show-focus-cue = true; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 16px;
+            padding-bottom: 19px;
+            spacing: 8px;
+            Text {
+                text: "选择查看范围";
+                color: root.ink;
+                font-size: 15px;
+                font-weight: 600;
+                height: 19px;
+                vertical-alignment: center;
+            }
+            scope-scroll := ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-height: max(self.visible-height, options.height);
+                options := VerticalLayout {
+                    x: 0px; y: 0px;
+                    width: scope-scroll.visible-width;
+                    height: self.preferred-height;
+                    alignment: start;
+                    for choice[index] in root.choices : VerticalLayout {
+                        height: max(61.5px, 41px + explanation.preferred-height);
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        padding-top: 4px;
+                        padding-bottom: 3px;
+                        spacing: 2px;
+                        alignment: start;
+                        Rectangle {
+                            height: 32px;
+                            Rectangle {
+                                x: 0px;
+                                width: min(parent.width, max(120px, choice-label.preferred-width + 27px));
+                                height: parent.height;
+                                forward-focus: radio-key;
+                                private property <int> take-focus: root.focus-request;
+                                changed take-focus => {
+                                    if root.selected == index && choice.available { radio-key.focus(); }
+                                }
+                                accessible-role: radio-button;
+                                accessible-label: choice.label;
+                                accessible-description: choice.detail;
+                                accessible-enabled: choice.available;
+                                accessible-checkable: true;
+                                accessible-checked: root.selected == index;
+                                accessible-action-default => { if choice.available { root.choose(index); } }
+                                Rectangle {
+                                    visible: root.show-focus-cue && radio-key.has-focus;
+                                    x: -3px; y: -3px;
+                                    width: parent.width + 6px; height: parent.height + 6px;
+                                    border-width: 2px; border-radius: 5px;
+                                    border-color: root.dark ? #d5e6fa : #323232;
+                                }
+                                Rectangle {
+                                    x: 0px; y: (parent.height - self.height) / 2;
+                                    width: 20px; height: 20px; border-radius: 10px;
+                                    border-width: root.selected == index ? 5px : 1px;
+                                    border-color: !choice.available ? #bfc4cb : root.selected == index ? #005797 : #8290a2;
+                                }
+                                choice-label := Text {
+                                    x: 28px; width: parent.width - self.x + 2px; height: parent.height;
+                                    text: choice.label; font-size: 13px; wrap: word-wrap;
+                                    color: choice.available ? root.ink : #9ea6af;
+                                    vertical-alignment: center; accessible-role: none;
+                                }
+                                radio-key := FocusScope {
+                                    enabled: choice.available && root.selected == index;
+                                    key-pressed(event) => {
+                                        if event.text == Key.Return { root.confirm-scope(index); return accept; }
+                                        if event.text == Key.DownArrow || event.text == Key.RightArrow {
+                                            root.move-choice(1); return accept;
+                                        }
+                                        if event.text == Key.UpArrow || event.text == Key.LeftArrow {
+                                            root.move-choice(3); return accept;
+                                        }
+                                        return reject;
+                                    }
+                                }
+                                TouchArea { enabled: choice.available; clicked => { root.choose(index); } }
+                            }
+                        }
+                        Rectangle {
+                            height: explanation.preferred-height;
+                            explanation := Text {
+                                x: 20px;
+                                width: parent.width - self.x;
+                                text: choice.detail;
+                                color: root.muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 6px; padding-right: 3px;
+                Rectangle { horizontal-stretch: 1; }
+                DialogFooterButton { text: "取消"; width: 76px; dark: root.dark; enabled: true; clicked => { root.cancel(); } }
+                Button {
+                    text: "查看缩略图"; width: 100px; primary: true;
+                    enabled: root.selected >= 0;
+                    clicked => { root.confirm-scope(root.selected); }
+                }
+            }
+        }
+    }
+}
+
+export component ThumbnailGalleryWindow inherits Window {
+    title: root.caption;
+    preferred-width: 884px;
+    preferred-height: 611px;
+    min-width: 344px;
+    min-height: 281px;
+    in property <string> caption;
+    in property <bool> dark;
+    in property <string> ui-font: "Microsoft YaHei UI";
+    default-font-family: root.ui-font;
+    background: root.dark ? #212b39 : #ffffff;
+    private property <color> ink: root.dark ? #e5edf6 : #111111;
+    in property <[ThumbnailCard]> cards;
+    in property <string> status;
+    in property <string> position;
+    in property <bool> reading;
+    in property <bool> stopping;
+    in property <bool> previous;
+    in property <bool> next;
+    in property <bool> can-jump;
+    in property <bool> document;
+    in property <bool> filtered;
+    in-out property <string> jump-page: "1";
+    callback navigate(int);
+    callback go-to-page(string);
+    callback stop();
+    callback close-gallery();
+
+    public function reset-scroll() { scroll.content-y = 0px; }
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.close-gallery(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            padding-bottom: 15px;
+            Text { text: root.status; color: root.ink; wrap: word-wrap; font-size: 12px; accessible-live-region: polite; }
+            Rectangle { height: 1px; }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-height: max(self.visible-height, tiles.height);
+                tiles := FlexboxLayout {
+                    x: 0px; y: 0px;
+                    width: scroll.visible-width;
+                    height: self.preferred-height;
+                    flex-wrap: wrap;
+                    cross-axis-line-alignment: start;
+                    cross-axis-alignment: start;
+                    for card in root.cards : VerticalLayout {
+                        width: min(276px, scroll.visible-width);
+                        horizontal-stretch: 0;
+                        padding: 8px;
+                        Text {
+                            text: card.name; color: root.ink; wrap: word-wrap; font-size: 12px;
+                            accessible-description: card.path;
+                            Tooltip {
+                                VerticalLayout {
+                                    padding: 4px; max-width: 440px;
+                                    Text { text: card.path; wrap: word-wrap; color: root.ink; font-size: 12px; }
+                                }
+                            }
+                        }
+                        Image {
+                            width: min(256px, scroll.visible-width - 16px);
+                            height: 190px; image-fit: contain; source: card.image;
+                            accessible-role: image; accessible-label: card.name + "缩略图";
+                        }
+                        Text { text: card.status; color: root.ink; wrap: word-wrap; font-size: 12px; }
+                    }
+                }
+            }
+            Rectangle { height: 4px; }
+            FlexboxLayout {
+                alignment: center;
+                cross-axis-alignment: center;
+                flex-wrap: wrap;
+                spacing: 6px;
+                DialogFooterButton { text: "上一组"; width: 64px; height: 32px; label-offset: 1px; dark: root.dark; enabled: root.previous && !root.reading; clicked => { root.navigate(1); } }
+                Rectangle {
+                    width: position-label.preferred-width + 10px; height: 32px;
+                    position-label := Text { x: 5px; width: parent.width - 10px; text: root.position; color: root.ink; font-size: 12px; vertical-alignment: center; }
+                }
+                DialogFooterButton { text: "下一组"; width: 64px; height: 32px; label-offset: 1px; dark: root.dark; enabled: root.next && !root.reading; clicked => { root.navigate(2); } }
+                DialogFooterButton { text: "重新读取本组"; width: 100px; height: 32px; label-offset: 1px; dark: root.dark; enabled: !root.reading; clicked => { root.navigate(0); } }
+                DialogFooterButton { text: "停止读取"; width: 80px; height: 32px; label-offset: 1px; dark: root.dark; enabled: root.reading && !root.stopping; clicked => { root.stop(); } }
+                if root.filtered : DialogFooterButton { text: "返回固定范围开头"; width: 124px; height: 32px; label-offset: 1px; dark: root.dark; enabled: !root.reading; clicked => { root.navigate(3); } }
+                if root.document : LineEdit {
+                    width: 70px; height: 38px; accessible-label: "跳转页码"; enabled: root.can-jump && !root.reading;
+                    text: root.jump-page;
+                    edited(value) => {
+                        if value.character-count <= 7 { root.jump-page = value; }
+                        else { self.text = root.jump-page; }
+                    }
+                    accepted => { root.go-to-page(root.jump-page); }
+                }
+                if root.document : DialogFooterButton {
+                    text: "转到页所在组"; width: 100px; height: 32px; label-offset: 1px; dark: root.dark; enabled: root.can-jump && !root.reading;
+                    clicked => { root.go-to-page(root.jump-page); }
+                }
+            }
+            Rectangle { height: 4px; }
+            HorizontalLayout {
+                height: 32px; padding-right: 3px;
+                Rectangle { horizontal-stretch: 1; }
+                DialogFooterButton { text: "取消读取/关闭"; width: 99px; dark: root.dark; enabled: true; clicked => { root.close-gallery(); } }
+            }
+        }
+    }
+}

@@ -1,0 +1,240 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { DateInput } from "date-input.slint";
+import { TypeChoice } from "type-choice.slint";
+
+export struct DatePointInput {
+    mode: int,
+    date: string,
+    selected-date: string,
+    clock: string,
+    fixed-source: string,
+    date-anchor: int,
+    date-offset: string,
+    date-unit: int,
+    time-anchor: int,
+    time-offset: string,
+    time-unit: int,
+}
+
+component OffsetRow inherits Rectangle {
+    in property <string> side;
+    in property <string> label;
+    in property <string> category;
+    in property <[string]> anchors;
+    in property <[string]> units;
+    in property <color> ink;
+    in property <color> line;
+    in property <color> panel;
+    in property <color> highlight;
+    in-out property <int> anchor;
+    in-out property <string> offset;
+    in-out property <int> unit;
+    callback accepted();
+    private property <bool> wrap-unit: self.width < 348px;
+    height: self.wrap-unit ? 68px : 32px;
+    Text { x: 0px; y: 0px; width: 65px; height: 32px; text: root.label; color: root.ink; vertical-alignment: center; }
+    TypeChoice {
+        x: 70px; y: 0px; width: 116px; height: 32px;
+        label: root.side + root.label; choices: root.anchors; current-index <=> root.anchor;
+        ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight; enabled: true;
+    }
+    LineEdit {
+        x: 191px; y: 0px; width: 90px; height: 32px;
+        text <=> root.offset;
+        accessible-label: root.side + root.category + "偏移";
+        accessible-description: "负数向前，正数向后，0 表示无偏移";
+        accepted => { root.accepted(); }
+        Tooltip { text: @markdown("负数向前，正数向后，0 表示无偏移"); }
+    }
+    TypeChoice {
+        x: root.wrap-unit ? 0px : 286px; y: root.wrap-unit ? 36px : 0px; width: 62px; height: 32px;
+        label: root.side + root.category + "偏移单位"; choices: root.units; current-index <=> root.unit;
+        ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight; enabled: true;
+    }
+}
+
+component EndpointEditor inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    in property <color> line;
+    in property <color> panel;
+    in property <color> highlight;
+    in property <DatePointInput> initial;
+    out property <DatePointInput> value: {
+        mode: mode.current-index, date: root.date, selected-date: root.selected-date, clock: root.clock, fixed-source: root.initial.fixed-source,
+        date-anchor: root.date-anchor, date-offset: root.date-offset, date-unit: root.date-unit,
+        time-anchor: root.time-anchor, time-offset: root.time-offset, time-unit: root.time-unit,
+    };
+    callback accepted();
+    private property <string> date;
+    private property <string> selected-date;
+    private property <string> clock;
+    private property <int> date-anchor;
+    private property <string> date-offset;
+    private property <int> date-unit;
+    private property <int> time-anchor;
+    private property <string> time-offset;
+    private property <int> time-unit;
+    border-color: root.line;
+    border-width: 1px;
+    border-radius: 3px;
+    background: root.panel;
+    preferred-height: body.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+
+    public function focus-first() { mode.focus(); }
+    public function load() {
+        mode.current-index = root.initial.mode;
+        root.date = root.initial.date;
+        root.selected-date = root.initial.selected-date;
+        root.clock = root.initial.clock;
+        root.date-anchor = root.initial.date-anchor;
+        root.date-offset = root.initial.date-offset;
+        root.date-unit = root.initial.date-unit;
+        root.time-anchor = root.initial.time-anchor;
+        root.time-offset = root.initial.time-offset;
+        root.time-unit = root.initial.time-unit;
+    }
+
+    body := VerticalLayout {
+        padding: 9px;
+        spacing: 4px;
+        Text { height: 22px; text: root.label; color: root.ink; font-weight: 650; vertical-alignment: center; }
+        HorizontalLayout {
+            height: 32px; spacing: 5px;
+            Text { width: 65px; text: "类型"; color: root.ink; vertical-alignment: center; }
+            mode := TypeChoice {
+                width: 116px;
+                label: root.label + "时点类型"; choices: ["不限", "固定日期时间", "相对时点"];
+                ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight; enabled: true;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if mode.current-index == 1 : Rectangle {
+            private property <bool> wrap-time: self.width < 351px;
+            height: self.wrap-time ? 68px : 32px;
+            Text { x: 0px; y: 0px; width: 65px; height: 32px; text: "日期时间"; color: root.ink; vertical-alignment: center; }
+            DateInput {
+                x: 70px; y: 0px; width: 148px;
+                text <=> root.date; date-source <=> root.selected-date; label: root.label + "日期"; short-format: true;
+                ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+                accepted => { root.accepted(); }
+            }
+            LineEdit {
+                x: parent.wrap-time ? 0px : 223px; y: parent.wrap-time ? 36px : 0px; width: 128px; height: 32px;
+                text <=> root.clock; accessible-label: root.label + "时间";
+                accessible-description: "24 小时制，可输入时分或时分秒，如 09:30";
+                accepted => { root.accepted(); }
+                Tooltip { text: @markdown("24 小时制，可输入时分或时分秒，如 09:30"); }
+            }
+        }
+        if mode.current-index == 2 : OffsetRow {
+            side: root.label; label: "参照日期"; category: "日期";
+            anchors: ["当天", "本周第一天", "本周最后一天", "本月第一天", "本月最后一天", "本年第一天", "本年最后一天"];
+            units: ["天", "周", "月", "年"];
+            anchor <=> root.date-anchor; offset <=> root.date-offset; unit <=> root.date-unit;
+            ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            accepted => { root.accepted(); }
+        }
+        if mode.current-index == 2 : OffsetRow {
+            side: root.label; label: "参照时间"; category: "时间";
+            anchors: ["当天开始", "当天结束", "当前时刻", "整点开始", "本小时结束", "本分钟开始", "本分钟结束"];
+            units: ["秒", "分钟", "小时"];
+            anchor <=> root.time-anchor; offset <=> root.time-offset; unit <=> root.time-unit;
+            ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+export component FileDateRangeWindow inherits Window {
+    title: "自定义日期时点";
+    preferred-width: 504px;
+    preferred-height: 401px;
+    min-width: 344px;
+    min-height: 241px;
+    in property <string> ui-font;
+    in property <bool> dark;
+    default-font-family: root.ui-font;
+    in-out property <bool> active;
+    in property <DatePointInput> initial-from;
+    in property <DatePointInput> initial-through;
+    out property <DatePointInput> from-value: start.value;
+    out property <DatePointInput> through-value: finish.value;
+    in property <string> preview;
+    in property <bool> invalid;
+    callback refresh();
+    callback confirm();
+    callback cancel();
+
+    private property <color> ink: root.dark ? #e5edf6 : #24354c;
+    private property <color> muted: root.dark ? #a3b4c7 : #405570;
+    private property <color> line: root.dark ? #3b4656 : #d7e1ed;
+    private property <color> panel: root.dark ? #212b39 : #ffffff;
+    private property <color> highlight: root.dark ? #304663 : #e6f0fc;
+    background: root.dark ? #192330 : #f2f5f8;
+
+    changed from-value => { if root.active { root.refresh(); } }
+    changed through-value => { if root.active { root.refresh(); } }
+    public function load-points() {
+        start.load();
+        finish.load();
+        editor.content-y = 0px;
+    }
+    public function focus-first() { start.focus-first(); }
+
+    Timer {
+        running: root.active && (root.from-value.mode == 2 || root.through-value.mode == 2);
+        interval: 1s;
+        triggered => { root.refresh(); }
+    }
+    FocusScope {
+        width: root.width; height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return { root.confirm(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            Text {
+                text: "自定义日期时点"; color: root.ink; height: 22px; font-size: 16px;
+                font-weight: 650; vertical-alignment: center;
+            }
+            Text { text: "可选择固定日期时间或相对时点；留空的一端表示不限。"; color: root.muted; wrap: word-wrap; }
+            editor := ScrollView {
+                min-height: 0px; vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width; content-height: endpoints.preferred-height;
+                accessible-role: groupbox; accessible-label: "起始与截止时点";
+                endpoints := VerticalLayout {
+                    width: editor.visible-width; height: self.preferred-height;
+                    spacing: 6px;
+                    start := EndpointEditor {
+                        label: "起始"; initial: root.initial-from;
+                        ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+                        accepted => { root.confirm(); }
+                    }
+                    finish := EndpointEditor {
+                        label: "截止"; initial: root.initial-through;
+                        ink: root.ink; line: root.line; panel: root.panel; highlight: root.highlight;
+                        accepted => { root.confirm(); }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: root.line; }
+            Text {
+                text: root.preview; min-height: 23px; wrap: word-wrap;
+                color: root.invalid ? (root.dark ? #ff9b8f : #a32d21) : root.muted;
+            }
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "取消"; width: 76px; clicked => { root.cancel(); } }
+                Button { text: "确定"; width: 76px; primary: true; clicked => { root.confirm(); } }
+            }
+        }
+    }
+}

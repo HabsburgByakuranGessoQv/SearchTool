@@ -1,0 +1,225 @@
+import { Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { WordListPatternAction, WordListPatternEditor, WordListPatternPart } from "wordlist-pattern.slint";
+
+export enum WordListVisualAction { add-text, add-group, exclude, limit-lines, add-near, add-like, add-visual-pattern, add-name-pattern, add-body-pattern, move-up, move-down, remove }
+export enum WordListVisualKind { literal, group, range, near, pattern }
+export struct WordListVisualRow { depth: int, label: string, has-children: bool, expanded: bool }
+export struct WordListVisualTool { label: string, action: WordListVisualAction, x: length, y: length, width: length }
+export struct WordListVisualSelection {
+    index: int, kind: WordListVisualKind, relation: int,
+    first: string, second: string, third: string,
+    can-remove: bool, can-move-up: bool, can-move-down: bool,
+}
+
+export component WordListVisualPanel inherits Rectangle {
+    in property <int> source-line;
+    in property <bool> new-entry;
+    in property <bool> waiting;
+    in property <string> status;
+    in property <[WordListVisualRow]> rows;
+    in property <[WordListVisualTool]> tools;
+    in property <length> tools-height;
+    in property <WordListVisualSelection> selection;
+    in property <int> pattern-mode;
+    in property <[WordListPatternPart]> pattern-parts;
+    in property <color> ink;
+    in property <color> paper;
+    in property <color> highlight;
+    in property <color> inactive-highlight;
+    callback resized();
+    callback select(int, bool);
+    callback tree-direction(bool);
+    callback feature(WordListVisualAction);
+    callback relation(int);
+    callback edit-field(int, string);
+    callback edit-pattern(WordListPatternAction, int, string) -> bool;
+    callback apply();
+    callback cancel();
+    private property <string> first-field;
+    private property <string> second-field;
+    private property <string> third-field;
+    private property <int> relation-index;
+    // The heading, action row and four gaps occupy 72 px together.
+    private property <length> pattern-room: max(0px, root.height - root.tools-height - 72px - details.feedback-space);
+    private property <length> tree-minimum: root.selection.kind == WordListVisualKind.pattern ?
+        clamp(root.pattern-room - 76px, 36px, 100px) : 100px;
+    background: root.paper;
+    changed width => { root.resized(); }
+
+    public function sync-fields() {
+        if root.first-field != root.selection.first { root.first-field = root.selection.first; }
+        if root.second-field != root.selection.second { root.second-field = root.selection.second; }
+        if root.third-field != root.selection.third { root.third-field = root.selection.third; }
+        if root.relation-index != root.selection.relation { root.relation-index = root.selection.relation; }
+    }
+
+    public function reveal-row(index: int) { tree.ensure-row-visible(index, ScrollBehavior.instant); }
+    public function focus-tree() { tree-focus.focus(); }
+    public function focus-pattern(index: int, field: int) { pattern.focus-part(index, field); }
+    public function focus-field(index: int) {
+        if root.selection.kind == WordListVisualKind.literal { literal.focus(); }
+        else if root.selection.kind == WordListVisualKind.group { relation-picker.focus(); }
+        else if root.selection.kind == WordListVisualKind.range { range-first.focus(); }
+        else if root.selection.kind == WordListVisualKind.near {
+            if index == 1 { near-second.focus(); }
+            else if index == 2 { near-gap.focus(); }
+            else { near-first.focus(); }
+        } else if root.selection.kind == WordListVisualKind.pattern { pattern.focus-part(0, index); }
+        else { tree-focus.focus(); }
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: root.new-entry ? "新增条目" : "第 " + root.source-line + " 行 · 可视编辑";
+            color: root.ink; font-weight: 600; height: 16px;
+        }
+        Rectangle {
+            height: root.tools-height;
+            for item in root.tools : Button {
+                text: item.label;
+                enabled: !root.waiting && (item.action == WordListVisualAction.move-up ? root.selection.can-move-up :
+                    item.action == WordListVisualAction.move-down ? root.selection.can-move-down :
+                    item.action == WordListVisualAction.remove ? root.selection.can-remove : true);
+                width: item.width; height: 32px; x: item.x; y: item.y;
+                clicked => { root.feature(item.action); }
+            }
+        }
+        Rectangle {
+            min-height: root.tree-minimum; vertical-stretch: 1;
+            accessible-role: AccessibleRole.tree; accessible-label: "当前条目的条件";
+            tree-focus := FocusScope {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                enabled: !root.waiting;
+                key-pressed(event) => {
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        root.select(clamp(root.selection.index + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1), false);
+                        return accept;
+                    }
+                    if event.text == Key.Home || event.text == Key.End {
+                        root.select(event.text == Key.Home ? 0 : root.rows.length - 1, false);
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        root.tree-direction(event.text == Key.RightArrow); return accept;
+                    }
+                    return reject;
+                }
+                tree := ListView {
+                    width: parent.width; height: parent.height;
+                    accessible-role: none;
+                    for item[index] in root.rows : Rectangle {
+                        height: 17px;
+                        accessible-role: list-item; accessible-label: item.label;
+                        accessible-id: "searchtool-wordlist-condition";
+                        accessible-item-selectable: true; accessible-item-selected: root.selection.index == index;
+                        accessible-item-index: index;
+                        accessible-expandable: item.has-children; accessible-expanded: item.expanded;
+                        accessible-action-default => { if !root.waiting { tree-focus.focus(); root.select(index, false); } }
+                        accessible-action-expand => { if !root.waiting && item.has-children { root.select(index, true); } }
+                        Rectangle {
+                            visible: root.selection.index == index; x: row-label.x; y: 0px;
+                            width: min(row-label.width, row-label.preferred-width); height: parent.height;
+                            background: tree-focus.has-focus ? root.highlight : root.inactive-highlight;
+                        }
+                        TouchArea {
+                            width: parent.width; height: parent.height;
+                            enabled: !root.waiting;
+                            clicked => {
+                                tree-focus.focus();
+                                root.select(index, item.has-children && self.mouse-x >= item.depth * 20px && self.mouse-x < (item.depth + 1) * 20px);
+                            }
+                            double-clicked => { if item.has-children { root.select(index, true); } }
+                        }
+                        Text {
+                            x: item.depth * 20px; width: 20px; height: parent.height;
+                            text: item.has-children ? (item.expanded ? "▾" : "▸") : "";
+                            color: root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none;
+                        }
+                        row-label := Text {
+                            x: (item.depth + 1) * 20px; width: max(0px, parent.width - self.x);
+                            height: parent.height; text: item.label; color: root.ink;
+                            vertical-alignment: center; overflow: elide; accessible-role: none;
+                        }
+                    }
+                }
+            }
+        }
+        details := Rectangle {
+            property <length> feedback-space: max(30px, feedback.preferred-height + 13px);
+            private property <length> editor-height: root.selection.kind == WordListVisualKind.near ? 104px :
+                root.selection.kind == WordListVisualKind.pattern ? pattern.editor-height : 32px;
+            height: self.editor-height + self.feedback-space;
+            literal := LineEdit {
+                visible: root.selection.kind == WordListVisualKind.literal;
+                x: 3px; y: 5px; width: parent.width - 6px; height: 32px;
+                enabled: !root.waiting; text <=> root.first-field; accessible-label: "要包含的文字";
+                edited => { root.edit-field(0, self.text); }
+            }
+            relation-picker := ComboBox {
+                visible: root.selection.kind == WordListVisualKind.group;
+                x: 3px; y: 5px; width: parent.width - 6px; height: 32px; enabled: !root.waiting;
+                accessible-label: "条件组关系"; model: ["全部满足", "任一满足", "不满足"];
+                current-index <=> root.relation-index;
+                selected => { root.relation(self.current-index); }
+            }
+            HorizontalLayout {
+                visible: root.selection.kind == WordListVisualKind.range;
+                x: 3px; y: 5px; width: parent.width - 6px; height: 32px; spacing: 5px;
+                Text { text: "从第"; color: root.ink; vertical-alignment: center; }
+                range-first := LineEdit {
+                    width: 68px; enabled: !root.waiting; text <=> root.first-field;
+                    accessible-label: "正文起始行"; edited => { root.edit-field(0, self.text); }
+                }
+                Text { text: "行至"; color: root.ink; vertical-alignment: center; }
+                range-last := LineEdit {
+                    width: 68px; enabled: !root.waiting; text <=> root.second-field;
+                    accessible-label: "正文截止行，可留空"; edited => { root.edit-field(1, self.text); }
+                }
+                Text { text: "行（可留空）"; color: root.ink; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            VerticalLayout {
+                visible: root.selection.kind == WordListVisualKind.near;
+                x: 3px; y: 5px; width: parent.width - 6px; height: 104px; spacing: 4px;
+                HorizontalLayout {
+                    height: 32px;
+                    Text { width: 64px; text: "第一段"; color: root.ink; vertical-alignment: center; }
+                    near-first := LineEdit { enabled: !root.waiting; text <=> root.first-field; accessible-label: "词距第一段文字"; edited => { root.edit-field(0, self.text); } }
+                }
+                HorizontalLayout {
+                    height: 32px;
+                    Text { width: 64px; text: "第二段"; color: root.ink; vertical-alignment: center; }
+                    near-second := LineEdit { enabled: !root.waiting; text <=> root.second-field; accessible-label: "词距第二段文字"; edited => { root.edit-field(1, self.text); } }
+                }
+                HorizontalLayout {
+                    height: 32px;
+                    Text { width: 64px; text: "最多相隔"; color: root.ink; vertical-alignment: center; }
+                    near-gap := LineEdit { width: 54px; enabled: !root.waiting; text <=> root.third-field; accessible-label: "两段文字之间最多相隔的字符数"; edited => { root.edit-field(2, self.text); } }
+                    Text { text: "个字符"; color: root.ink; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            pattern := WordListPatternEditor {
+                visible: root.selection.kind == WordListVisualKind.pattern;
+                x: 0px; y: 5px; width: parent.width; height: self.editor-height;
+                mode: root.pattern-mode; parts: root.pattern-parts; ink: root.ink;
+                available-height: root.pattern-room - root.tree-minimum;
+                enabled: self.visible && !root.waiting;
+                edit(action, row, value) => { return root.edit-pattern(action, row, value); }
+            }
+            feedback := Text {
+                visible: root.status != "" || root.waiting;
+                x: 3px; y: 8px + details.editor-height; width: parent.width - 6px;
+                text: root.waiting ? "正在生成条目文字…" : root.status;
+                color: root.ink; wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px; padding-left: 3px; padding-right: 3px;
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "应用到条目"; width: 93px; height: 32px; enabled: !root.waiting; clicked => { root.apply(); } }
+            Button { text: "取消"; width: 72px; height: 32px; enabled: !root.waiting; clicked => { root.cancel(); } }
+        }
+    }
+}
