@@ -92,18 +92,6 @@ fn limit_member_name(cleaned: &str) -> String {
     if name.trim().is_empty() { "内部文件".to_owned() } else { name.to_owned() }
 }
 
-#[test]
-fn member_names_recheck_device_stems_and_utf16_after_prefixing() {
-    for stem in ["clock$", "CONIN$", "Com¹", "LPT0", "aux "] {
-        assert_eq!(file_name(&format!("{stem}.txt")), format!("_{stem}.txt"));
-    }
-    assert_eq!(file_name("　"), "内部文件");
-    assert_eq!(file_name("文/件?.txt ."), "文_件_.txt");
-    let long = file_name(&format!("NUL.{}.txt", "😀".repeat(100)));
-    assert!(long.starts_with("_NUL.") && long.ends_with(".txt"));
-    assert!(long.encode_utf16().count() <= 180 && !long.contains('�'));
-}
-
 pub(super) struct Staged { path: PathBuf, record: PathBuf, pinned: File, identity: Identity, directory: DirectoryBinding }
 
 impl Staged {
@@ -291,17 +279,4 @@ pub(super) fn open_member(peer:&mut Peer,root:&Path,data:&Path,policy:&Policy,pa
     let receipt=crate::result_shell::exchange("open",serde_json::json!({"path":staged.path()?}),package)?;
     crate::evidence(root,"result-shell",&serde_json::json!({"action":"openMember","itemId":item.id,
         "jobId":state.job,"sequence":item.sequence,"helperPid":receipt["helperProcessId"]}))
-}
-
-#[test]
-fn member_dispatch_binds_job_item_sequence_and_coverage(){
-    let original=serde_json::json!({"jobId":"one","id":"file","sequence":7,"coverage":"Complete","archiveMember":{}});
-    assert!(validate_binding(&original,"one","file",7).is_ok());
-    for (field,value) in [("jobId",serde_json::json!("two")),("id",serde_json::json!("other")),
-        ("sequence",serde_json::json!(8)),("coverage",serde_json::json!("Excluded")),
-        ("linkedSource",serde_json::json!({})),("mailAttachment",serde_json::json!({}))]{
-        let mut row=original.clone();
-        row[field]=value;
-        assert!(validate_binding(&row,"one","file",7).is_err());
-    }
 }

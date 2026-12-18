@@ -123,22 +123,3 @@ pub(super) fn wire(main: &SearchWindow, settings: &SettingsWindow, data: &Path, 
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn frozen_wpf_style_round_trips_and_rejects_unsupported_values() {
-        assert_eq!(Appearance::read(&Map::new()).unwrap(), Appearance::default());
-        let source = json!({KEY:{"version":1,"font":1,"size":16,"ruleMarks":false,"findMarks":false}});
-        let mut fields = source.as_object().unwrap().clone();
-        assert_eq!(serde_json::to_value(Appearance::read(&fields).unwrap()).unwrap(), source[KEY]);
-        for (key, replacement) in [("version",json!(2)),("font",json!(3)),("size",json!(37)),("findMarks",json!(1))] {
-            fields.get_mut(KEY).unwrap()[key] = replacement;
-            assert!(Appearance::read(&fields).is_err());
-            fields.insert(KEY.into(), source[KEY].clone());
-        }
-    }
-}

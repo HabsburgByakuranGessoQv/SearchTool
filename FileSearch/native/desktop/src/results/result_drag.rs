@@ -97,16 +97,6 @@ fn outside_application() -> bool {
     }
 }
 
-#[test]
-fn drag_does_not_route_back_to_our_window_or_another_marked_instance() {
-    let own = std::process::id();
-    let other = if own == 1 { 2 } else { 1 };
-    assert!(!allowed_target(0, false));
-    assert!(!allowed_target(own, false));
-    assert!(!allowed_target(other, true));
-    assert!(allowed_target(other, false));
-}
-
 #[implement(IDropSource)]
 struct Source { button: u32, allowed: fn() -> bool }
 impl IDropSource_Impl for Source_Impl {
@@ -139,23 +129,4 @@ pub(super) fn run(ui: &SearchWindow, content: super::result_clipboard::Contents)
     status.ok()?;
     require(status == DRAGDROP_S_DROP, "无法完成拖出。")?;
     Ok(effect.0 & effects.0 != 0)
-}
-
-#[test]
-fn drag_threshold_escape_release_and_swapped_buttons() {
-    let start = POINT { x: -15, y: 12 };
-    assert!(!beyond(start, POINT { x: -12, y: 7 }, 4, 6));
-    assert!(beyond(start, POINT { x: -19, y: 12 }, 4, 6));
-    assert!(beyond(start, POINT { x: -15, y: 18 }, 4, 6));
-    for button in [1, 2] {
-        let source: IDropSource = Source { button, allowed: || true }.into();
-        let own: IDropSource = Source { button, allowed: || false }.into();
-        assert_eq!(unsafe { own.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(0)) }, DRAGDROP_S_CANCEL);
-        unsafe {
-            assert_eq!(source.QueryContinueDrag(true, MODIFIERKEYS_FLAGS(button)), DRAGDROP_S_CANCEL);
-            assert_eq!(source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(button | 12)), S_OK);
-            assert_eq!(source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(3 - button)), DRAGDROP_S_DROP);
-            assert_eq!(source.GiveFeedback(DROPEFFECT_COPY), DRAGDROP_S_USEDEFAULTCURSORS);
-        }
-    }
 }

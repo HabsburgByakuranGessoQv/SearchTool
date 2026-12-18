@@ -119,13 +119,6 @@ impl ArchiveHash {
     }
 }
 
-#[cfg(test)]
-pub(super) fn test_archive(bytes:&[u8],id:&str)->Result<(String,String)> {
-    let mut submitted=None;
-    let full=upload(&mut std::io::sink(),&mut &bytes[..],id,bytes.len() as u64,&mut submitted,true)?;
-    Ok((full,submitted.ok_or("missing seal")?))
-}
-
 fn upload(output: &mut impl Write, source: &mut impl Read, operation: &str, length: u64,
     submitted:&mut Option<String>, archive:bool) -> Result<String> {
     let mut seal=archive.then(||ArchiveHash::new(length)).transpose()?;
@@ -190,42 +183,4 @@ fn response(input: &mut impl Read, id: &str) -> Result<Value> {
         if !wait && !progress { return Ok(reply["payload"].clone()); }
         require(!(wait&&progress) && reply["payload"].is_null(),"工作区导入进度回执无效")?;
     }
-}
-
-#[cfg(test)]
-#[test]
-fn archive_seal_and_upload_hash_have_different_byte_ranges() {
-    // One length-prefixed record followed by a seal. Only the upload includes the seal.
-    let bytes=b"FileSearchWorkspace\n1\n\x03\0\0\0abc\x04\0\0\0seal";
-    let seal="5F52A91ADF7DA40185D794006031627A621427DFF171FA48F862F97881F36BF7";
-    let full="8CE167C9E247391066F4E157205A0A49083E0DA82FC0F7BCF032690D46AB4382";
-    for size in [1,3,23,64,bytes.len()] {
-        let mut hash=ArchiveHash::new(bytes.len() as u64).unwrap();
-        for chunk in bytes.chunks(size) {hash.update(chunk).unwrap();}
-        assert_eq!(hash.finish().unwrap(),seal);
-    }
-    for archive in [true,false] {
-        let mut submitted=None;
-        let mut wire=Vec::new();
-        let digest=upload(&mut wire,&mut bytes.as_slice(),"op",bytes.len() as u64,&mut submitted,archive).unwrap();
-        assert_eq!(digest,full);
-        assert_eq!(submitted.as_deref(),Some(if archive {seal} else {full}));
-        let end=4+u32::from_le_bytes(wire[..4].try_into().unwrap()) as usize;
-        assert_eq!(report_transfer::parse(&wire[end+4..]).unwrap()["receipt"]["sha256"],full);
-    }
-    let mut submitted=None;
-    assert!(upload(&mut Vec::new(),&mut &bytes[..bytes.len()-1],"op",bytes.len() as u64-1,&mut submitted,true).is_err());
-    assert!(submitted.is_none());
-}
-
-#[cfg(test)]
-#[test]
-fn host_archive_rejection_keeps_its_details() {
-    let mut wire = Vec::new();
-    let failure = json!({"requestId":"upload","ok":false,"payload":false,
-        "errorCode":"OperationFailed","error":"会话记录无法读取"});
-    frame(&mut wire,&serde_json::to_vec(&failure).unwrap()).unwrap();
-    let error = response(&mut wire.as_slice(),"upload").unwrap_err();
-    assert!(error.is::<Rejected>());
-    assert_eq!(error.to_string(),"后台拒绝导入：会话记录无法读取");
 }

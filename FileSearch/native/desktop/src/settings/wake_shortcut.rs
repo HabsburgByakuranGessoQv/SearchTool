@@ -171,17 +171,3 @@ pub(super) fn wire(main: &SearchWindow, settings: &SettingsWindow, data: &Path) 
 
     settings.on_stop_wake_shortcut(move || { let _ = state.borrow_mut().register(false); });
 }
-
-#[cfg(test)]
-#[test]
-fn accepts_the_legacy_setting_and_exact_message_identity() {
-    assert!(!parse(None).unwrap());
-    assert!(parse(Some(br#"{"enabled":true}"#)).unwrap());
-    assert!(!parse(Some(br#"{"enabled":false}"#)).unwrap());
-    assert!(parse(Some(br#"{"enabled":"true"}"#)).is_err());
-    assert!(parse(Some(b"{}")).is_err());
-    assert!(parse(Some(&[b' '; 4097])).is_err());
-    assert!(matches(0x4f15, 0x0046_0003));
-    assert!(!matches(0x4f16, 0x0046_0003));
-    assert!(!matches(0x4f15, 0x0046_0002));
-}

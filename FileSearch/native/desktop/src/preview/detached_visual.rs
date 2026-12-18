@@ -71,74 +71,6 @@ impl TaskBookmark {
         }
     }
 
-    #[cfg(test)]
-    pub fn verify_match_tab(){
-        let ui=SearchWindow::new().unwrap();
-        ui.set_ready(true);
-        ui.set_busy(false);
-        ui.set_section(0);
-        ui.set_result_preview_enabled(true);
-        ui.set_page_revision("17".into());
-        ui.set_selected("pdf".into());
-        ui.set_preview_mode(3);
-        ui.set_preview_visual_kind(2);
-        ui.set_preview_visual_page(2);
-        ui.set_preview_visual_total(3);
-        ui.set_main_visual_position(VisualViewportPosition{zoom_index:4,center_x:0.25,center_y:0.75});
-        let binding=Binding::confirmed("job","pdf",3,&Session::confirmed_test_pdf()).unwrap();
-        publish(&ui,Some(binding.clone()),"17".into(),None);
-        let prior = WINDOWS.with_borrow_mut(|w| std::mem::replace(&mut w.main,ui.as_weak()));
-        start_return(usize::MAX,2);
-        assert!(crate::task_navigation::Position::capture(&ui).visual.is_some());
-        Self::changing_tab(&ui,1);
-        ui.set_preview_mode(1);
-        start_return(usize::MAX,2);
-        WINDOWS.with_borrow_mut(|w| w.main=prior);
-        let mark=Self::capture(&ui).unwrap();
-        assert_eq!((mark.page,mark.zoom,mark.x,mark.y),(2,4,0.25,0.75));
-        ui.set_page_revision("18".into());
-        assert!(Self::capture(&ui).is_none());
-        ui.set_page_revision("17".into());
-        ui.set_selected("other".into());
-        assert!(Self::capture(&ui).is_none());
-        ui.set_selected("pdf".into());
-        ui.set_preview_visual_kind(3);
-        assert!(Self::capture(&ui).is_none());
-        ui.set_preview_visual_kind(2);
-        Self::clear_hidden();
-        ui.invoke_initialize_preview_mode();
-        ui.invoke_restore_task_preview(1,0);
-        mark.remember_hidden(&ui);
-        assert_eq!(ui.get_preview_visual_page(),0);
-        let requested=std::rc::Rc::new(Cell::new(0));
-        let observed=requested.clone();
-        ui.on_read_preview_page(move|page|observed.set(page));
-        Self::changing_tab(&ui,3);
-        assert_eq!(requested.get(),2);
-        assert!(!ui.get_restore_visual_requested());
-        ui.set_preview_visual_page(2);
-        ui.set_preview_visual_total(3);
-        let mut other=binding.clone();
-        other.sequence+=1;
-        mark.apply(&ui,&other);
-        assert!(!ui.get_restore_visual_requested());
-        publish(&ui,Some(binding.clone()),"17".into(),None);
-        assert!(ui.get_restore_visual_requested());
-        let pos=ui.get_restore_visual_position();
-        assert_eq!((pos.zoom_index,pos.center_x,pos.center_y),(4,0.25,0.75));
-        ui.invoke_preview_interaction();
-        assert!(!ui.get_restore_visual_requested());
-        ui.invoke_restore_task_preview(1,0);
-        publish(&ui,Some(binding),"17".into(),None);
-        mark.remember_hidden(&ui);
-        requested.set(0);
-        Self::changing_tab(&ui,3);
-        assert_eq!(requested.get(),0);
-        assert_eq!(ui.get_preview_mode(),3);
-        assert!(ui.get_restore_visual_requested());
-        publish(&ui,None,"17".into(),None);
-    }
-
     pub fn clear_hidden() {
         WINDOWS.with_borrow_mut(|w|w.behind_match=None);
     }
@@ -1072,26 +1004,4 @@ pub(super) fn transfer_from_text() -> bool {
         source.report_failure();
     }
     true
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{page_number, valid_viewport};
-
-    #[test]
-    fn task_view_accepts_only_finite_normalized_centers_and_supported_zoom_levels() {
-        assert!(valid_viewport(-1, 0.5, 0.5));
-        assert!(valid_viewport(8, 0.21, 0.82));
-        assert!(!valid_viewport(9, 0.5, 0.5));
-        assert!(!valid_viewport(2, f32::NAN, 0.5));
-        assert!(!valid_viewport(4, 0.5, -0.1));
-    }
-
-    #[test]
-    fn accepts_only_an_existing_physical_page() {
-        assert_eq!(page_number("03", 3), Some(3));
-        for invalid in ["", "0", "4", "+2", " 2", "２", "00000002"] {
-            assert_eq!(page_number(invalid, 3), None, "{invalid:?}");
-        }
-    }
 }

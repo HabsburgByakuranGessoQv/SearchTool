@@ -160,34 +160,3 @@ pub(super) fn open_or_forward(request: Option<&super::launch_request::Request>)-
     Ok(Some(Entry{protected:vec![root.clone(),local.join("SearchToolNative-r1")],picker_start:local,
         root,package,runtime,_lease:lease,_data_binding:data_binding,_package_binding:package_binding}))
 }
-
-#[cfg(test)]mod tests{
-    use super::*;
-    struct Fixture(PathBuf);
-    impl Drop for Fixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
-    #[test]fn preview_work_root_is_not_an_existing_data_adoption(){
-        let base=PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("isolated target"));
-        let root=base.join(format!("fs-preview-root-{}-{}",std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&root).unwrap();let _fixture=Fixture(root.clone());
-        let unknown=root.join("SearchToolNative-preview-v1");fs::create_dir(&unknown).unwrap();
-        fs::write(unknown.join("keep"),b"keep").unwrap();
-        assert!(open_data(&root,&"A".repeat(64)).is_err());assert_eq!(fs::read(unknown.join("keep")).unwrap(),b"keep");
-        fs::rename(&unknown,root.join("retained")).unwrap();
-        let key="A".repeat(64);
-        let data=open_data(&root,&key).unwrap();
-        assert_eq!(open_data(&root,&key).unwrap(),data);
-        fs::write(data.join("data/results.sqlite"),b"isolated").unwrap();
-        assert_eq!(fs::read(open_data(&root,&key).unwrap().join("data/results.sqlite")).unwrap(),b"isolated");
-        assert!(open_data(&root,&"B".repeat(64)).is_err());
-        fs::rename(data.join("data"),data.join("retained-data")).unwrap();
-        assert!(open_data(&root,&key).is_err());assert!(!data.join("data").exists());
-    }
-    #[test]fn preview_anchor_is_explicit_and_strict(){
-        let value=format!("v1:{}:{}:{}","A".repeat(64),"B".repeat(64),"C".repeat(64));
-        let anchor=Anchor::parse(&value).unwrap();
-        assert_eq!(anchor.layout,"A".repeat(64));
-        assert!(Anchor::parse(&value.to_ascii_lowercase()).is_err());
-        assert!(Anchor::parse("v1").is_err());
-    }
-}

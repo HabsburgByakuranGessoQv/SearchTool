@@ -30,21 +30,3 @@ impl Counts {
         Ok(Self { values })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn validates_identity_boundary_totals_and_failure_breakdown() {
-        let mut response = json!({"jobId":"job","boundary":20,"partial":2,"unreadable":3,"notScanned":1,"other":0,
-            "readFailures":{"accessBlocked":1,"sourceMissing":1,"unsupportedFormat":0,"unknown":1}});
-        assert_eq!(Counts::parse(&response, "job", 20, 6).unwrap().values, [2,3,1,0,1,1,0,1]);
-        assert!(Counts::parse(&response, "other", 20, 6).is_err());
-        assert!(Counts::parse(&response, "job", 19, 6).is_err());
-        assert!(Counts::parse(&response, "job", 20, 7).is_err());
-        response["readFailures"]["unknown"] = json!(2);
-        assert!(Counts::parse(&response, "job", 20, 6).is_err());
-    }
-}

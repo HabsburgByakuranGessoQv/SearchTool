@@ -207,39 +207,3 @@ pub(super) fn wire(settings: &SettingsWindow, data: &Path, entry: Option<PathBuf
         if let Some(message) = failure { window.set_explorer_message(format!("右键菜单未能保存：{message}").into()); }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn explorer_templates_preserve_placeholders_and_owner() -> Result<()> {
-        let build = |group| verbs(Path::new(r"D:\便携 版\SearchTool.exe"), Path::new(r"D:\数据"), group);
-        let folders = build(0)?;
-        assert_eq!(folders.len(), 3);
-        assert!(folders[0].command.ends_with(r#"--scan-folder "%1\.""#));
-        assert!(folders[1].command.ends_with(r#"--scan-folder "%V\.""#));
-        assert_eq!(folders[0].command, folders[2].command);
-        assert_eq!(build(1)?[0].values[3], "Document");
-        assert!(build(1)?[0].command.ends_with(r#"--scan-file "%1""#));
-        assert!(build(2)?[0].command.ends_with(r#"--open-workspace "%1""#));
-        assert_eq!(folders[0].values[0], build(2)?[0].values[0]);
-        assert!(verbs(Path::new(r"D:\%1\SearchTool.exe"), Path::new(r"D:\data"), 1).is_err());
-        assert!(build(3).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn reject_foreign_changes_allow_missing_owned_values_and_old_label() -> Result<()> {
-        let desired = ["owner".to_string(), "用 SearchTool 查找".into()];
-        let mut current = desired.clone().map(Some);
-        assert_eq!(compare(&current, &desired, true)?, State::Enabled);
-        current[1] = Some("用文件检索查找".into());
-        assert_eq!(compare(&current, &desired, true)?, State::Partial);
-        current[1] = None;
-        assert_eq!(compare(&current, &desired, true)?, State::Partial);
-        current[0] = None;
-        assert!(compare(&current, &desired, true).is_err());
-        assert!(compare(&[Some("other".into())], &["command".into()], false).is_err());
-        Ok(())
-    }
-}

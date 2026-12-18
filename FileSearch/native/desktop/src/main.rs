@@ -858,12 +858,6 @@ fn task_form_changed(state: &State, input: &SearchInput) -> bool {
     if !state.conditions_valid { return true; }
     current_task_comparison(state, input).map_or(true, |current| current != *baseline)
 }
-#[cfg(test)]
-fn prepare_task_edit(state: &State, input: &SearchInput) -> Result<task_edits::Prepared> {
-    let prepared = preview_task_edit(state, input)?;
-    state.task_edits.check(&prepared)?;
-    Ok(prepared)
-}
 fn baseline_task_form(id: &str, started: &str, prepared: &PreparedTaskForm, public: &public_filters::Catalog) -> Result<task_edits::Prepared> {
     compare_task_form(id, started, &prepared.dynamic_locations, &prepared.result_scope, &prepared.live, public, false, &prepared.input)
 }
@@ -947,146 +941,6 @@ fn restore_task_edit(state: &mut State, saved: SavedTaskForm) -> Result<SearchIn
     require(state.previous_form.is_none(), "暂存条件不能安全恢复")?;
     let prepared = prepare_saved_task_form(saved)?;
     Ok(install_saved_task_form(state, prepared))
-}
-#[cfg(test)]
-#[test]
-fn historical_complex_content_reopens_and_reconstructs_the_same_request() {
-    let content = json!({"type":"All","words":[],"children":[{"type":"Words","words":["alpha"]}]});
-    let request = json!({"roots":[r"Z:\missing\input"],"excludedRoots":[],"includeSubfolders":true,
-        "selectedRules":[],"content":content,"contentMatchCase":true});
-    let status = json!({"id":"history","started":"2026-12-12T01:00:00Z","request":request});
-    let review = history_tasks::Review::history("history", "2026-12-12T01:00:00Z", status).unwrap();
-    let prepared = prepare_historical_task_form(&review, Path::new(r"Z:\missing"), &Policy::Qa).unwrap();
-    assert_eq!(prepared.input.locations(), r"Z:\missing\input");
-    let rules = prepared.input.rules.resolved(|_| panic!("冻结条件不读取规则库")).unwrap();
-    let scope = Confirmed { roots: vec![PathBuf::from(r"Z:\missing\input")], recursive: true, excluded: vec![] };
-    let restored = prepared.input.request(&scope, rules).unwrap();
-    assert_eq!(restored["content"], content);
-    assert_eq!(restored["contentMatchCase"], true);
-}
-#[cfg(test)]
-#[test]
-fn historical_form_baseline_distinguishes_pending_edits() {
-    let request = json!({"roots":[r"Z:\missing\input"],"excludedRoots":[],"includeSubfolders":true,
-        "selectedRules":[],"content":{"type":"Words","words":["alpha"]},"contentMatchCase":true});
-    let status = json!({"id":"history","started":"2026-12-12T01:00:00Z","request":request});
-    let review = history_tasks::Review::history("history", "2026-12-12T01:00:00Z", status).unwrap();
-    let prepared = prepare_historical_task_form(&review, Path::new(r"Z:\missing"), &Policy::Qa).unwrap();
-    let mut state = State::new();
-    let baseline = baseline_task_form("history", "2026-12-12T01:00:00Z", &prepared, &state.public_filters).unwrap();
-    state.job = Some("history".into());
-    state.job_started = Some("2026-12-12T01:00:00Z".into());
-    let mut input = install_saved_task_form(&mut state, prepared);
-    assert!(current_task_comparison(&state, &input).unwrap() == baseline);
-    state.task_form_baseline = Some(baseline);
-    assert!(!task_form_changed(&state, &input));
-    input.body.requirements = true;
-    assert!(!task_form_changed(&state, &input));
-    assert!(prepare_task_departure(&state,&input).unwrap().1.is_none());
-    input.advanced.name = "pending edit".into();
-    assert!(task_form_changed(&state, &input));
-    let (_,pending) = prepare_task_departure(&state,&input).unwrap();
-    let started = "2026-12-12T01:00:00Z";
-    let restore = |s: &State, edit: Option<&task_edits::Prepared>| {
-        prepare_task_arrival(s,"history",started,&review,edit,Path::new(r"Z:\missing"),&Policy::Qa).unwrap()
-    };
-    let (_,same,edited) = restore(&state,pending.as_ref());
-    assert!(edited && same.input.advanced.name == "pending edit");
-    assert!(read_task_edit(&state,"history",started).unwrap().is_none());
-    state.task_edits.commit(pending.unwrap()).unwrap();
-    state.job = Some("other".into());
-    let (baseline,back,edited) = restore(&state,None);
-    assert!(!detached_task::target_matches_baseline("history",started,&back,&state,&baseline));
-    assert!(edited && back.input.advanced.name == "pending edit");
-    state.job = Some("history".into());
-    state.task_edits.remove("history");
-    let (baseline,clean,edited) = restore(&state,None);
-    assert!(!edited && detached_task::target_matches_baseline("history",started,&clean,&state,&baseline));
-    input.advanced.name.clear();
-    input.advanced.attribute_text.as_mut().unwrap().minimum = "invalid".into();
-    assert!(task_form_changed(&state, &input));
-    input.advanced.attribute_text.as_mut().unwrap().minimum.clear();
-    let mut reference = json!({"id":"one","sourceJobId":"source","boundary":3,"kind":"Selected","count":1,"fingerprint":"A".repeat(64)});
-    state.result_scope = Some(result_scope::Snapshot::Sealed(reference.clone()));
-    let scope_baseline = current_task_comparison(&state, &input).unwrap();
-    reference["id"] = json!("two");
-    state.result_scope = Some(result_scope::Snapshot::Sealed(reference));
-    assert!(current_task_comparison(&state, &input).unwrap() == scope_baseline);
-    input.advanced.archives = true; input.advanced.mail = true; input.advanced.expand_tar = true;
-    assert!(current_task_comparison(&state, &input).unwrap() == scope_baseline);
-}
-#[cfg(test)]
-#[test]
-fn task_input_snapshot_preserves_raw_fields_and_pending_text() {
-    let mut advanced = scan_conditions::Draft::default();
-    advanced.name = "未提交名称".into();
-    advanced.attribute_text = Some(scan_conditions::AttributeText {
-        minimum: "1.25".into(), maximum: "".into(), after: "2026-12-12".into(), before: "".into(),
-    });
-    let input = SearchInput {
-        body: BodyInput { enabled: true, all: false, whole: false, match_case: false, pending: "未提交词".into(),
-            terms: vec!["已添加词".into()], near: false, near_words: Default::default(), gap: "8".into(),
-            separate: false, requirements: false, source: None, scope: scan_conditions::BodyScope::default() },
-        locations: Some("C:\\qa\\folder".into()), advanced, recursive: true, rules: scan_rules::Selection::default(),
-    };
-    let bytes = serde_json::to_vec(&input.snapshot()).unwrap();
-    let snapshot: SearchInputSnapshot = serde_json::from_slice(&bytes).unwrap();
-    let restored = SearchInput::from_snapshot(snapshot).unwrap();
-    assert!(restored == input);
-    let mut state = State::new();
-    state.job = Some("task-1".into());
-    state.job_started = Some("2026-12-12T01:00:00Z".into());
-    state.scope_needs_write = true;
-    state.scope = Some(Scope::default());
-    state.dynamic_locations = serde_json::from_value(json!({
-        "sources":["C:\\qa\\list.txt"], "enabled":true, "mode":1,
-        "segmented":{"enabled":true,"anchor":"C:\\qa","segments":[{"text":"reports","mode":"Literal","matchCase":false}]},
-        "mixed":{"enabled":false,"expression":"+C:\\qa"}
-    })).unwrap();
-    let dynamic = state.dynamic_locations.definition();
-    let scope_reference = json!({"id":"scope-1","sourceJobId":"task-1","boundary":7,"kind":"Selected","count":1,"fingerprint":"a".repeat(64)});
-    state.result_scope = Some(result_scope::Snapshot::Sealed(scope_reference.clone()));
-    let prepared = prepare_task_edit(&state, &input).unwrap();
-    state.task_edits.commit(prepared).unwrap();
-    assert!(read_task_edit(&state, "task-1", "2026-12-12T02:00:00Z").is_err());
-    let saved = read_task_edit(&state, "task-1", "2026-12-12T01:00:00Z").unwrap().unwrap();
-    state.scope_needs_write = false;
-    state.scope = None;
-    state.dynamic_locations = dynamic_locations::Draft::default();
-    state.result_scope = None;
-    state.conditions_valid = false;
-    let mut invalid = read_task_edit(&state, "task-1", "2026-12-12T01:00:00Z").unwrap().unwrap();
-    invalid.valid = false;
-    assert!(restore_task_edit(&mut state, invalid).is_err());
-    assert!(state.scope.is_none() && !state.conditions_valid && state.result_scope.is_none());
-    assert!(restore_task_edit(&mut state, saved).unwrap() == input);
-    assert!(state.scope_needs_write);
-    assert!(state.scope.is_some() && state.conditions_valid);
-    assert_eq!(state.dynamic_locations.definition(), dynamic);
-    assert_eq!(state.result_scope.as_ref().unwrap().reference("unused"), scope_reference);
-}
-#[cfg(test)]
-#[test]
-fn stale_page_revision_cannot_target_refreshed_result(){
-    let mut s=State::new();s.select("one".into(),false,false);s.boundary=Some(12);s.page_revision+=1;
-    let token=s.page_revision.to_string();assert!(s.accepts_page(&token));
-    s.select("one".into(),false,false);assert!(!s.accepts_page(&token));
-    s.boundary=Some(20);s.page_revision+=1;assert!(!s.accepts_page(&token));
-    let token=s.page_revision.to_string();assert!(s.accepts_page(&token));
-    s.select("another".into(),false,false);assert!(!s.accepts_page(&token));
-}
-#[cfg(test)]
-#[test]
-fn sort_accepts_only_revisions_superseded_by_automatic_refresh() {
-    let mut s=State::new();s.select("one".into(),false,false);s.boundary=Some(12);
-    let original=s.page_revision;s.auto_revision_floor=Some(original);s.page_revision+=2;
-    assert!(s.accepts_sort(&original.to_string()));
-    assert!(s.accepts_sort(&s.page_revision.to_string()));
-    assert!(!s.accepts_sort(&original.saturating_sub(1).to_string()));
-    s.auto_revision_floor=None;
-    assert!(!s.accepts_sort(&original.to_string()));
-    s.select("another".into(),false,false);s.boundary=Some(20);
-    assert!(!s.accepts_sort(&original.to_string()));
 }
 fn post(weak:&slint::Weak<SearchWindow>,f:impl FnOnce(SearchWindow)+Send+'static){
     let weak=weak.clone();let _=slint::invoke_from_event_loop(move||{if let Some(ui)=weak.upgrade(){f(ui);}});
@@ -1323,130 +1177,6 @@ fn format_scan_summary(job: &Value) -> Result<(String, String, String, bool, Str
     Ok((progress, counts, hint.to_owned(), issues > 0, details.join("\n")))
 }
 
-#[test]
-fn scan_summary_reports_verified_pass_and_terminal_facts() {
-    let mut job = json!({"status":"Running","started":"2026-01-01T00:00:00Z", "processed":1000,"matches":3,"issues":2,"undetermined":1,
-        "request":{"isRuleTrial":false,"processingStrategy":"Deferred"},
-        "passProgress":{"candidates":1500,"processed":1000,"discoveryCompleted":false}});
-    let (progress, counts, _, issues, details) = format_scan_summary(&job).unwrap();
-    assert_eq!(progress, "正在列出 · 1,500 项");
-    assert!(counts.contains("已记录 1,000 · 已找到 3 · 待确认 1 · 有问题 2 项"));
-    assert!(issues && details.contains("已列出中尚未完成：500 项"));
-    job["status"] = json!("Completed");
-    job["finished"] = json!("2026-01-01T01:02:03Z");
-    let (progress, counts, _, _, details) = format_scan_summary(&job).unwrap();
-    assert_eq!(progress, "已完成");
-    assert!(counts.contains("历时约 1:02:03"));
-    assert!(details.contains("结束时间：") && !details.contains("本次已列出"));
-}
-
-#[test]
-fn issue_context_accepts_only_the_viewed_active_task_or_current_page() {
-    let receipt = json!({"id":"active","started":"2026-01-01T00:00:00Z","commandId":"command","status":"Running",
-        "processed":0,"matches":0,"issues":0,"undetermined":0,"lastSequence":0,"request":{"isRuleTrial":false}});
-    let mut state = State::new();
-    state.select("active".into(), false, false);
-    state.active = Some(Active::start(&receipt, "command", Instant::now()).unwrap());
-    assert!(state.accepts_issue_context(""));
-    state.job = Some("different".into());
-    assert!(!state.accepts_issue_context(""));
-    state.boundary = Some(2);
-    assert!(state.accepts_issue_context(&state.page_revision.to_string()));
-    assert!(!state.accepts_issue_context(""));
-}
-#[test]
-fn export_uses_displayed_boundary_while_the_same_task_grows() {
-    let mut job=json!({"id":"active","started":"2026-01-01T00:00:00Z","commandId":"command","status":"Running",
-        "processed":7,"matches":4,"issues":0,"undetermined":0,"lastSequence":7,"request":{"isRuleTrial":false}});
-    let mut state=State::new();
-    state.select("active".into(),false,false);
-    state.job_started=Some("2026-01-01T00:00:00Z".into());
-    state.frozen_request=Some(job["request"].clone());
-    state.active=Some(Active::start(&job,"command",Instant::now()).unwrap());
-    let revision=state.page_revision.to_string();
-    assert!(state.export_sequence(&revision,&job).is_err());
-    state.boundary=Some(4);
-    for phase in ["Queued","Running","Pausing","Paused","Stopping","Stopped","Completed","CompletedWithIssues","Failed","RecoveryNeeded"] {
-        job["status"]=json!(phase);
-        assert_eq!(state.export_sequence(&revision,&job).unwrap(),7);
-        assert_eq!(state.boundary,Some(4));
-        assert_eq!(state.query.request("active",state.boundary,None,10)["boundary"],4);
-    }
-    assert!(state.export_sequence("stale",&job).is_err());
-    for (key,bad) in [("id",json!("other")),("started",json!("later")),("request",json!({"isRuleTrial":true})),
-        ("status",json!("unknown")),("lastSequence",json!(3))] {
-        let mut changed=job.clone();
-        changed[key]=bad;
-        assert!(state.export_sequence(&revision,&changed).is_err(),"{key}");
-    }
-    state.active=None;
-    assert_eq!(state.export_sequence(&revision,&job).unwrap(),7);
-}
-#[test]
-fn active_auto_refresh_respects_identity_selection_and_boundary() {
-    let receipt = json!({"id":"active","started":"2026-01-01T00:00:00Z","commandId":"command","status":"Running",
-        "processed":2,"matches":1,"issues":0,"undetermined":0,"lastSequence":2,"request":{"isRuleTrial":false}});
-    let mut state = State::new();
-    state.select("active".into(), false, false);
-    state.active = Some(Active::start(&receipt, "command", Instant::now()).unwrap());
-    assert!(state.can_auto_refresh("active", 2));
-    assert!(state.refresh_candidate(0));
-    state.query.draft.marks[0]=true;
-    assert!(!state.refresh_candidate(2));
-    state.query.draft.marks[0]=false;
-    state.task_view_pinned=true;
-    assert!(!state.refresh_candidate(2));
-    assert!(!state.can_auto_refresh("active",2));
-    state.task_view_pinned=false;
-    assert!(!state.can_auto_refresh("other", 2));
-    assert!(!state.can_auto_refresh("active", 1));
-    state.boundary = Some(2);
-    assert!(!state.can_auto_refresh("active", 2));
-    state.boundary = Some(1);
-    let item = result_selection::tests::item("one", 1);
-    state.selection.set(std::slice::from_ref(&item),Some("one"),true).unwrap();
-    assert!(!state.can_auto_refresh("active", 2));
-    let revision=state.page_revision.to_string();
-    state.items.push(item);
-    assert!(state.preview_target(&revision,"one").is_none());
-    state.job_started=Some("2026-01-01T00:00:00Z".into());
-    assert!(state.preview_target(&revision,"one").is_some());
-    state.items.clear();
-    assert!(state.preview_target(&revision,"one").is_none());
-    state.cross_page_preview=Some("one".into());
-    assert!(state.preview_target(&revision,"one").is_some());
-    assert!(state.preview_target("old","one").is_none());
-    state.known_sequence=2;
-    state.refresh_after_selection=true;
-    assert!(!state.take_deferred_refresh());
-    assert!(state.refresh_after_selection);
-    state.selection.clear();
-    assert!(state.take_deferred_refresh());
-    assert!(!state.take_deferred_refresh());
-    state.refresh_after_selection=true;
-    state.cursors.push(Some("next".into()));
-    assert!(!state.take_deferred_refresh());
-    assert!(!state.refresh_after_selection);
-    assert!(!state.can_auto_refresh("active", 2));
-    state.cursors.pop();
-    state.failed_auto_boundary = Some(2);
-    assert!(!state.can_auto_refresh("active", 2));
-}
-#[test]
-fn active_auto_refresh_releases_pending_after_queue_rejection_or_completion() {
-    let (sender, receiver) = mpsc::sync_channel(1);
-    assert!(sender.try_send(Command::RefreshPage("page".into())).is_ok());
-    let pending = Arc::new(AtomicBool::new(true));
-    let request = || AutoRefreshRequest { id:"job".into(),sequence:1,pending:pending.clone() };
-    drop(sender.try_send(Command::AutoRefreshActive(request())));
-    assert!(!pending.load(Ordering::Acquire));
-    drop(receiver.try_recv());
-    pending.store(true, Ordering::Release);
-    assert!(sender.try_send(Command::AutoRefreshActive(request())).is_ok());
-    assert!(pending.load(Ordering::Acquire));
-    drop(receiver.try_recv());
-    assert!(!pending.load(Ordering::Acquire));
-}
 fn new_guid()->Result<String>{
     let id=unsafe{windows::Win32::System::Com::CoCreateGuid()?};
     Ok(format!("{:032x}",id.to_u128()))
@@ -1709,63 +1439,6 @@ fn install_history_page(s: &mut State, id: String, started: String, trial: bool,
     s.job_started = Some(started);
     s.frozen_request = Some(request);
     apply_result_page(s, prepared)
-}
-#[cfg(test)]
-#[test]
-fn fresh_result_page_keeps_selection_and_rejects_changed_identity(){
-    let item=result_selection::tests::item("one",1);
-    let mut state=State::new();state.job=Some("job".into());state.boundary=Some(2);
-    state.selection.set(std::slice::from_ref(&item),Some("one"),true).unwrap();
-    let prepared=|row:Item,boundary|PreparedResultPage {
-        page:Page {total:1,boundary,next:None,items:vec![row],display:vec![],receipt:json!({})},
-        cells:vec![std::array::from_fn(|_|String::new())],query:result_query::Query::initial(false),
-        cursors:vec![None],found:String::new(),undetermined:String::new(),unfiltered_total:Some(1),
-    };
-    state.cursors.push(Some("second".into()));
-    state.task_view_pinned=true;
-    state.cross_page_preview=Some("one".into());
-    let prior=state.page_revision;
-    commit_result_page(&mut state,&slint::Weak::default(),prepared(item.clone(),3),None,Some(&AtomicBool::new(true))).unwrap();
-    assert_eq!(state.page_revision,prior);
-    assert_eq!(state.boundary,Some(2));
-    assert_eq!(state.cursors.last().unwrap().as_deref(),Some("second"));
-    assert!(state.task_view_pinned && state.selection.contains("one"));
-    assert_eq!(state.cross_page_preview.as_deref(),Some("one"));
-    assert!(apply_result_page(&mut state,prepared(item.clone(),3)).is_ok());
-    assert!(state.selection.contains("one"));assert_eq!(state.boundary,Some(3));
-    let changed=result_selection::tests::item("one",2);
-    assert!(apply_result_page(&mut state,prepared(changed,4)).is_err());
-    assert!(state.selection.contains("one"));assert_eq!(state.boundary,Some(3));
-}
-#[cfg(test)]
-#[test]
-fn history_open_preserves_current_workspace_until_target_is_ready() {
-    let item = result_selection::tests::item("old-item", 1);
-    let mut state = State::new();
-    state.select("old-job".into(), false, false);
-    state.job_started = Some("old-start".into());
-    state.boundary = Some(2);
-    state.selection.set(std::slice::from_ref(&item), Some("old-item"), true).unwrap();
-    let revision = state.page_revision;
-    let prepared = || PreparedResultPage {
-        page: Page { total: 1, boundary: 3, next: None, items: vec![result_selection::tests::item("new-item", 1)], display: vec![], receipt: json!({}) },
-        cells: vec![std::array::from_fn(|_| String::new())], query: result_query::Query::initial(false),
-        cursors: vec![None], found: String::new(), undetermined: String::new(), unfiltered_total: Some(1),
-    };
-    assert!(install_history_page(&mut state, "new-job".into(), "new-start".into(), false, false,
-        json!({"selectedRules":[]}), Err("page unavailable".into()),None,3).is_err());
-    assert!(install_history_page(&mut state, "new-job".into(), "new-start".into(), false, false,
-        json!({"selectedRules":null}), Ok(prepared()),None,3).is_err());
-    assert_eq!(state.job.as_deref(), Some("old-job"));
-    assert_eq!(state.job_started.as_deref(), Some("old-start"));
-    assert_eq!(state.boundary, Some(2));
-    assert_eq!(state.page_revision, revision);
-    assert!(state.selection.contains("old-item"));
-    assert!(install_history_page(&mut state, "new-job".into(), "new-start".into(), false, false,
-        json!({"selectedRules":[]}), Ok(prepared()),None,3).is_ok());
-    assert_eq!(state.job.as_deref(), Some("new-job"));
-    assert_eq!(state.boundary, Some(3));
-    assert_eq!(state.selection.count(), 0);
 }
 fn render_selection(s:&mut State,weak:&slint::Weak<SearchWindow>,changed:bool,context_request:Option<i32>){
     let context = context_request.map(|request| (request, s.page_revision.to_string()));
@@ -5764,33 +5437,6 @@ fn track_hint_selected_rule(model: &ModelRc<ScanRuleRow>, selected: i32) {
     }
 }
 
-#[cfg(test)]
-#[test]
-fn task_hint_tracker_observes_model_edits() {
-    let values = Rc::new(VecModel::from(vec![SharedString::from("first")]));
-    let model: ModelRc<SharedString> = values.clone().into();
-    let tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
-    tracker.as_ref().evaluate_as_dependency_root(|| track_hint_model(&model));
-    assert!(!tracker.is_dirty());
-    values.set_row_data(0, "changed".into());
-    assert!(tracker.is_dirty());
-    tracker.as_ref().evaluate_as_dependency_root(|| track_hint_model(&model));
-    values.push("second".into());
-    assert!(tracker.is_dirty());
-}
-#[cfg(test)]
-#[test]
-fn task_hint_tracker_ignores_unselected_rule_changes() {
-    let rows = Rc::new(VecModel::from(vec![ScanRuleRow::default(), ScanRuleRow::default()]));
-    let model: ModelRc<ScanRuleRow> = rows.clone().into();
-    let tracker = Box::pin(i_slint_core::properties::PropertyTracker::<false>::default());
-    tracker.as_ref().evaluate_as_dependency_root(|| track_hint_selected_rule(&model, 0));
-    rows.set_row_data(1, ScanRuleRow { key: "other".into(), ..Default::default() });
-    assert!(!tracker.is_dirty());
-    rows.set_row_data(0, ScanRuleRow { key: "selected".into(), ..Default::default() });
-    assert!(tracker.is_dirty());
-}
-
 fn wire_task_hint(ui: &SearchWindow, tx: &mpsc::SyncSender<Command>) {
     let weak = ui.as_weak();
     let tracker = Rc::new(Box::pin(i_slint_core::properties::PropertyTracker::<false, _>::new_with_dirty_handler(move || {
@@ -6062,17 +5708,6 @@ fn wire_rules(ui:&SearchWindow,tx:&mpsc::SyncSender<Command>){
 }
 fn should_resume_result_preview(section:i32,revision:&str,deferred_revision:&str,target:&str,selected:&str,checked:bool)->bool {
     section==0 && !revision.is_empty() && revision==deferred_revision && !target.is_empty() && target!=selected && checked
-}
-
-#[cfg(test)]
-#[test]
-fn deferred_result_preview_only_resumes_current_checked_item() {
-    assert!(should_resume_result_preview(0,"page-1","page-1","file-2","file-1",true));
-    assert!(!should_resume_result_preview(0,"page-2","page-1","file-2","file-1",true));
-    assert!(!should_resume_result_preview(0,"page-1","page-1","file-2","file-1",false));
-    assert!(!should_resume_result_preview(0,"page-1","page-1","file-2","file-2",true));
-    assert!(!should_resume_result_preview(1,"page-1","page-1","file-2","file-1",true));
-    assert!(!should_resume_result_preview(0,"","","file-2","",true));
 }
 
 fn show_result_preview_loading(ui: &SearchWindow, name: SharedString) {

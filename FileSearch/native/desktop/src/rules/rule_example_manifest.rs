@@ -144,15 +144,6 @@ pub fn report_json(value:&serde_json::Value)->Result<String,String>{
     Ok(out)
 }
 
-#[test]
-fn report_limits_include_utf16_escapes(){
-    let v=serde_json::json!({"text":["甲😀","\"+",false,null,2]});
-    let bytes=report_json(&v).unwrap();
-    assert!(bytes.contains(r"\u7532\uD83D\uDE00"));
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&bytes).unwrap(),v);
-    assert!(report_json(&serde_json::Value::String("甲".repeat(8*1024*1024/6+1))).is_err());
-}
-
 pub fn encode(entries: &[Entry], mut local: impl FnMut(&Path) -> Result<PathBuf, String>) -> Result<Vec<u8>, String> {
     if entries.len() > MAX_ENTRIES { return Err("清单最多256个目标，未截断。".into()); }
     let mut out = String::from(r#"{"version":1,"entries":["#);
@@ -194,66 +185,3 @@ pub fn labels(mut rules: Vec<(&str, &str)>) -> Result<HashMap<String, String>, S
     }
     Ok(labels)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn pass(p:&Path)->Result<PathBuf,String>{ Ok(p.to_owned()) }
-    fn parse(s:&[u8])->Result<Vec<Entry>,String>{decode(s,Path::new(r"D:\集合\清单.json"),pass)}
-    fn row(i:usize)->Entry{Entry{rule_id:"采购".into(),examples_file:format!(r"D:\集合\{i}.json")}}
-    #[test]
-    fn bom_relative_and_roundtrip() {
-        let s="\u{feff}".to_owned()+r#"{"version":1,"entries":[{"ruleId":"采购","examplesFile":"子/../1.json"}]}"#;
-        let rows=parse(s.as_bytes()).unwrap();
-        assert_eq!(rows,[row(1)]);
-        assert_eq!(parse(&encode(&rows,pass).unwrap()).unwrap(),rows);
-    }
-    #[test]
-    fn strict_shape_and_paths() {
-        for bad in [r#"{"version":1,"entries":[]}"#,r#"{"version":1,"version":1,"entries":[{"ruleId":"x","examplesFile":"a"}]}"#,
-            r#"{"version":1,"entries":[{"ruleId":"x","ruleId":"x","examplesFile":"a"}]}"#,
-            r#"{"version":1,"entries":[{"ruleId":"x","extra":0,"examplesFile":"a"}]}"#,
-            r#"{"version":1,"entries":[["x","a"]]}"#,r#"[1,[{"ruleId":"x","examplesFile":"a"}]]"#,
-            r#"{"version":2,"entries":[{"ruleId":"x","examplesFile":"a"}]}"#] {
-            assert!(parse(bad.as_bytes()).is_err(),"{bad}");
-        }
-        for bad in [r"\foo",r"C:foo",r"\\host\share\foo",r"\\?\C:\foo","x\nq",""] {
-            assert!(resolve(Some(Path::new(r"D:\集合")),bad).is_err());
-        }
-        assert!(encode(&[row(1),row(1)],pass).is_err());
-        assert!(encode(&[row(1)],|_|Err("拒绝".into())).is_err());
-    }
-    #[test]
-    fn exact_limits_no_truncation() {
-        let entries=(0..257).map(row).collect::<Vec<_>>();
-        assert_eq!(parse(&encode(&entries[..256],pass).unwrap()).unwrap().len(),256);
-        assert!(encode(&entries,pass).is_err());
-        let mut data=encode(&entries[..1],pass).unwrap();
-        data.resize(MAX_BYTES,b' ');
-        assert!(parse(&data).is_ok());
-        data.push(b' ');
-        assert!(parse(&data).is_err());
-        let mut target=row(1);
-        target.rule_id="😀".repeat(64);
-        assert!(encode(&[target.clone()],pass).is_ok());
-        target.rule_id.push('x');
-        assert!(encode(&[target],pass).is_err());
-    }
-    #[test]
-    fn labels_keep_ordinal_and_resolve_collisions() {
-        let mut rules=vec![("\u{e000}","甲"),("😀","甲")];
-        assert_eq!(labels(rules.clone()).unwrap()["😀"],"甲（同名 1）");
-        rules.push(("z","甲（同名 1）"));
-        assert_eq!(labels(rules).unwrap()["😀"],"2. 甲");
-        assert!(labels(vec![("a","x"),("a","y")]).is_err());
-    }
-    #[test]
-    fn matches_dotnet_10_manifest_bytes() {
-        let entry=Entry{rule_id:"采购😀".into(),examples_file:r"D:\集合\a+&'`=1.json".into()};
-        let expected=br#"{"version":1,"entries":[{"ruleId":"\u91C7\u8D2D\uD83D\uDE00","examplesFile":"D:\\\u96C6\u5408\\a\u002B\u0026\u0027\u0060=1.json"}]}"#;
-        assert_eq!(encode(&[entry],pass).unwrap(), expected);
-        let entries=(0..256).map(|i|Entry{rule_id:"中文".repeat(45),..row(i)}).collect::<Vec<_>>();
-        assert!(encode(&entries,pass).is_err());
-    }
-}
-

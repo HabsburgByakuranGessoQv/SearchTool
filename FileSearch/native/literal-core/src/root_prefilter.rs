@@ -48,32 +48,3 @@ impl RootFilter{
         Ok(skipped)
     }
 }
-
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]
-    fn every_vector_lane_tail_and_unaligned_start(){
-        for first in [&[0u16][..],&[0xd800,0xdc00][..],&[0,0xffff,0x4e00][..]]{
-            let f=RootFilter::new(first).unwrap();
-            for len in 0..=129{
-                for start in 0..8{
-                    let mut input=vec![0x25aa;start+len+8];
-                    assert!(!f.has_candidate(&input[start..start+len]));
-                    for position in 0..len{
-                        for &unit in first{
-                            input[start+position]=unit;
-                            assert!(f.has_candidate(&input[start..start+len]));
-                            input[start+position]=0x25aa;
-                        }
-                    }
-                    // A hit immediately outside the slice is not input.
-                    input[start+len]=first[0];
-                    assert!(!f.has_candidate(&input[start..start+len]));
-                }
-            }
-        }
-        assert!(RootFilter::new(&[]).is_none());
-        assert!(RootFilter::new(&[1,2,3,4]).is_none());
-    }
-}

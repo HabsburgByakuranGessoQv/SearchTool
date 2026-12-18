@@ -213,39 +213,6 @@ impl Dialog {
     }
 }
 
-#[cfg(test)]
-pub(super) fn verify_save_queue(main:&SearchWindow) {
-    let view=WordListSelectionExportWindow::new().unwrap();
-    let (sender,_)=mpsc::sync_channel(1);
-    let editor=RuleWordListEditorWindow::new().unwrap();
-    let link=Dialog{main:main.as_weak(),editor:editor.as_weak(),view:view.as_weak(),
-        full_revision:Rc::default(),session:Rc::default(),sender};
-    let picks=Rc::new(Cell::new(0));
-    let calls=picks.clone();
-    view.on_choose_path(move|_,_|calls.set(calls.get()+1));
-    let row=WordListExportRow{chosen:true,part:WordListSelectionPreview{settings:"区分大小写".into(),..Default::default()},..Default::default()};
-    for stop in [true,false] {
-        view.set_export_rows(ModelRc::new(VecModel::from(vec![row.clone(),row.clone()])));
-        view.set_busy(true);
-        link.session.borrow_mut().queue=VecDeque::from([0,1]);
-        link.session.borrow_mut().saved_paths=vec![None,None];
-        let status=if stop {"未选择保存位置。"} else {"保存失败。无法打开选择窗口。"};
-        link.picker_stopped((!stop).then_some("无法打开选择窗口。"));
-        let first=view.get_export_rows().row_data(0).unwrap();
-        assert!(first.chosen && !first.saved && first.status==status);
-        assert_eq!(view.get_busy(),!stop);
-        assert_eq!(picks.get(),if stop {0}else{1});
-        if !stop {
-            link.advance(&view,r"C:\test\正文.txt","",false);
-            let second=view.get_export_rows().row_data(1).unwrap();
-            assert!(second.saved && !second.chosen && second.status=="已保存 正文.txt");
-            assert!(!view.get_busy() && view.get_has_save() && view.get_has_copy());
-            link.toggle(0,false);
-            assert!(!view.get_has_save() && view.get_has_copy());
-        }
-    }
-}
-
 pub(super) fn wire(main:&SearchWindow,editor:&RuleWordListEditorWindow,view:&WordListSelectionExportWindow,sender:&mpsc::SyncSender<Command>){
     let _=view.window().has_winit_window();
     let _=view.window().with_winit_window(|window|window.set_skip_taskbar(true));

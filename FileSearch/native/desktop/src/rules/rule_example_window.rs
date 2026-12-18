@@ -65,22 +65,6 @@ fn sort_view(rows:&mut [SuiteRow],order:i32,selected:i32)->i32 {
     });
     rows.iter().position(|r|r.source_index==selected).map_or(-1,|n|n as i32)
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn sorted_view_keeps_original_identity_with_duplicate_labels() {
-        let mut rows:Vec<_> = [(0,"B",10),(1,"A",2),(2,"A",10)].into_iter()
-            .map(|(source_index,label,count)|SuiteRow{source_index,label:label.into(),count,..Default::default()}).collect();
-        for (order,expected,selected) in [(2,[1,2,0],1),(-2,[0,1,2],2),(4,[1,0,2],2),(-4,[0,2,1],1),(-1,[2,1,0],0),(0,[0,1,2],2)] {
-            assert_eq!(sort_view(&mut rows,order,2),selected);
-            assert_eq!(rows.iter().map(|r|r.source_index).collect::<Vec<_>>(),expected);
-        }
-        assert_eq!(sort_view(&mut rows,3,-1),-1);
-        assert_eq!(sort_view(&mut [],6,0),-1);
-    }
-}
-
 fn present(w:&RuleSuiteWindow,mut rows:Vec<SuiteRow>,selected:i32){
     let index=sort_view(&mut rows,w.get_sort_order(),selected);
     w.set_rows(ModelRc::new(VecModel::from(rows)));

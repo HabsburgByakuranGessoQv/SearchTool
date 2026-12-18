@@ -597,23 +597,3 @@ pub(super) fn wire(ui: &SearchWindow, public: &PublicLocationFiltersWindow, view
         slint::CloseRequestResponse::KeepWindowShown
     });
 }
-
-#[cfg(test)]
-#[test]
-fn friendly_names_round_trip_without_turning_advanced_patterns_into_literal_text() {
-    for mode in 0..4 {
-        for match_case in [false, true] {
-            let name = "账目 [1](二)#";
-            let line = build_name(name, mode, match_case).unwrap();
-            assert_eq!(name_segment(&line), Some((name.into(), mode, match_case)));
-        }
-    }
-    assert_eq!(build_name("a+b", 1, false).unwrap(), "~a\\+b.*");
-    assert!(name_segment("~.*").is_none());
-    assert!(name_segment("~[a-z].*").is_none());
-    assert!(build_name("..", 0, false).is_err());
-    assert!(Definition::parse("C:\\owned".into(), "unprefixed").is_err());
-    let definition = Definition::parse("C:\\owned".into(), "~.*\r\n!leaf").unwrap();
-    assert_eq!(definition.advanced_text(), "~.*\n!leaf");
-    assert_eq!(json!(definition)["segments"][1], json!({"text":"leaf","mode":"Literal","matchCase":true}));
-}

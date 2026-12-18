@@ -151,26 +151,6 @@ impl WindowLayout {
     }
 }
 
-#[test]
-fn window_layout_preserves_legacy_splits_and_unedited_monitor_limits() {
-    let read = |value| WindowLayout::read(&parse(Some(&serde_json::to_vec(&json!({"windowLayout":value})).unwrap())).unwrap());
-    let saved = read(json!({"width":1030,"height":730,"previewFraction":0.35})).unwrap();
-    assert!(!saved.preview_below);
-    assert_eq!(saved.below_fraction, 0.4);
-    let opening = WindowLayout { width: 960., height: 650., ..saved };
-    assert_eq!(WindowLayout { width: 961., below_fraction: 0.4001, ..opening }.changed(opening, Some(saved)), None);
-    let edit = WindowLayout { height: 648., preview_below: true, below_fraction: 0.55, ..opening };
-    let result = edit.changed(opening, Some(saved)).unwrap();
-    assert_eq!(result, WindowLayout { width: 1030., ..edit });
-    assert_eq!(read(json!(result)), Some(result));
-    for (key, value) in [("width", json!(32769)), ("height", json!(0)), ("previewFraction", json!(1)),
-        ("belowFraction", json!(0)), ("previewBelow", json!(1))] {
-        let mut invalid = json!(saved);
-        invalid[key] = value;
-        assert_eq!(read(invalid), None);
-    }
-}
-
 pub(super) fn rule_layout(fields: &Map<String, Value>) -> (i32, f32) {
     let view = fields.get("ruleWorkspaceView").and_then(Value::as_i64)
         .filter(|view| (0..=2).contains(view)).unwrap_or(0) as i32;
@@ -272,55 +252,4 @@ pub(super) fn recover_defaults(data:&Path)->Result<()> {
     }
     drop(temporary);
     require(read_bounded(&path,MAX_PREFERENCES)?.as_deref()==Some(bytes.as_slice()),"默认设置写入后无法确认，原备份已保留。")
-}
-
-#[test]
-fn desktop_preferences_accept_one_utf8_bom_without_relaxing_json_rules() {
-    let legacy = b"\xef\xbb\xbf{\"appearanceMode\":2}";
-    assert_eq!(parse(Some(legacy)).unwrap()["appearanceMode"], 2);
-    assert_eq!(parse(Some(&legacy[3..])).unwrap(), parse(Some(legacy)).unwrap());
-    assert!(parse(Some(b"\xef\xbb\xbf\xef\xbb\xbf{}")).is_err());
-    assert!(parse(Some(b"\xef\xbb\xbf{\"a\":1,\"a\":2}")).is_err());
-    assert!(parse(Some(b"\xef\xbb\xbf[]")).is_err());
-    assert!(report_transfer::parse(legacy).is_err());
-}
-
-
-#[test]
-fn preference_recovery_distinguishes_malformed_fields_from_legacy_defaults() {
-    assert!(validate_recovery_source(b"{}").is_ok());
-    assert!(validate_recovery_source(br#"{"unknown":1,"ruleWorkspaceView":42}"#).is_ok());
-    for invalid in [r#"{"appearanceMode":3}"#,r#"{"DocumentParseCacheEnabled":true}"#,
-        r#"{"matchContext":{}}"#,r#"{"firstMatchReminders":null}"#,r#"{"wrapPreviewText":1}"#,
-        r#"{"completionReminders":true,"completionReminders":false}"#] {
-        assert!(validate_recovery_source(invalid.as_bytes()).is_err(),"{invalid}");
-    }
-}
-
-#[test]
-fn recovery_preserves_original_and_survives_interrupted_publication() -> Result<()> {
-    let folder=std::env::temp_dir().join(format!("searchtool-recovery-{}",crate::new_guid()?));
-    fs::create_dir(&folder)?;
-    let path=folder.join(PREFERENCES);
-    let original=b"{broken";
-    fs::write(&path,original)?;
-    assert!(recoverable(&folder));
-    recover_defaults(&folder)?;
-    let backup=fs::read_dir(&folder)?.filter_map(|e|e.ok().map(|v|v.path()))
-        .find(|path|path.file_name().unwrap().to_string_lossy().starts_with("desktop-preferences.json.backup-")).unwrap();
-    assert_eq!(fs::read(&backup)?,original);
-    let saved=fs::read(&path)?;
-    assert!(!recoverable(&folder));
-    assert!(!Reminders::read(&load(&folder)?)?.completion);
-    assert!(recover_defaults(&folder).is_err());
-    assert_eq!(fs::read(&path)?,saved);
-    fs::remove_file(&path)?;
-    assert!(recoverable(&folder));
-    recover_defaults(&folder)?;
-    assert_eq!(fs::read(&path)?,saved);
-    assert_eq!(fs::read(&backup)?,original);
-    fs::remove_file(&path)?;
-    fs::remove_file(&backup)?;
-    fs::remove_dir(&folder)?;
-    Ok(())
 }

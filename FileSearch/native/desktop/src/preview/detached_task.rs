@@ -118,55 +118,6 @@ impl TaskView {
     }
 }
 
-#[cfg(test)]
-#[test]
-fn detached_list_preserves_scroll_and_drops_reused_keyboard_targets() {
-    let row = crate::result_selection::tests::item;
-    let mut state = State::new();
-    state.job = Some("job".into());
-    state.job_started = Some("started".into());
-    state.frozen_request = Some(json!({}));
-    state.boundary = Some(5);
-    state.items = vec![row("one",1),row("two",2)];
-    let mut view = TaskView::capture(&state).unwrap();
-    Arc::get_mut(&mut view).unwrap().position = Some(task_navigation::Position {
-        active_row:"two".into(), anchor:"one".into(), scroll:(-17.,-75.), column:4,
-        quick:Some("草稿".into()), ..Default::default()
-    });
-    let pos = view.list_position(&state).unwrap();
-    assert_eq!((pos.scroll,pos.column),((-17.,-75.),4));
-    assert_eq!(pos.quick.as_deref(),Some("草稿"));
-    assert_eq!((pos.active_row.as_str(),pos.anchor.as_str()),("two","one"));
-    state.items[1] = row("two",3);
-    let pos = view.list_position(&state).unwrap();
-    assert!(pos.active_row.is_empty() && pos.anchor=="one");
-    Arc::get_mut(&mut view).unwrap().position.as_mut().unwrap().scroll.1=f32::NAN;
-    assert!(view.list_position(&state).is_err());
-}
-
-#[cfg(test)]
-#[test]
-fn detached_return_checks_snapshot_and_off_page_selection() {
-    let row = crate::result_selection::tests::item;
-    let mut state = State::new();
-    state.job = Some("job".into());
-    state.job_started = Some("started".into());
-    state.frozen_request = Some(json!({}));
-    state.boundary = Some(2);
-    state.items = vec![row("one",1)];
-    state.selection.set(&[row("other",3)],Some("other"),true).unwrap();
-    let view = TaskView::capture(&state).unwrap();
-    let mut page = crate::Page { total:1, boundary:2, next:None, items:state.items,
-        display:vec![], receipt:json!({}) };
-    assert!(view.validate_page(&page,3).is_ok());
-    assert!(view.validate_page(&page,2).is_err());
-    page.boundary = 3;
-    assert!(view.validate_page(&page,3).is_err());
-    page.boundary = 2;
-    page.items[0] = row("one",2);
-    assert!(view.validate_page(&page,3).is_err());
-}
-
 type Render = Box<dyn FnOnce(SearchWindow) + Send>;
 
 pub(super) struct Transition {

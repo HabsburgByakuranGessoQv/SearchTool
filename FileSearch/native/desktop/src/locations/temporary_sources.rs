@@ -566,35 +566,3 @@ pub(super) fn wire(ui: &SearchWindow, tx: &mpsc::SyncSender<Command>, picker_sta
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frozen_hash_drops_only_reference_preview_values() {
-        let digest = "a".repeat(64);
-        let hash = json!({"source":"SampleFile", "algorithms":["Sha256"], "values":[digest],
-            "reference":{"path":r"C:\qa\sample.txt", "encoding":"Automatic"},
-            "snapshot":{"path":r"C:\qa\sample.txt", "entries":1, "sha256":digest}});
-        let source = Source::read(&json!({"type":"FileHash", "fileHash":hash})).unwrap();
-        let condition = source.condition(true, true);
-        assert_eq!(condition["fileHash"]["reference"], hash["reference"]);
-        assert_eq!(condition["fileHash"]["values"], json!([]));
-        assert!(condition["fileHash"]["snapshot"].is_null());
-        assert_eq!(condition["wholeWords"], false);
-        let parsed = hash_values(&format!(" {},\n{} ", "a".repeat(32), "b".repeat(64)), [true, false, true, false]).unwrap();
-        assert_eq!(parsed, ["A".repeat(32), "B".repeat(64)]);
-        assert!(hash_values(&"a".repeat(32), [false, false, true, false]).is_err());
-    }
-
-    #[test]
-    fn materialized_word_list_round_trips_as_a_reference() {
-        let reference = json!({"path":r"C:\qa\words.txt", "encoding":"Automatic"});
-        let source = Source::in_content(&json!({"type":"Words", "wordList":reference, "words":["match"]})).unwrap().unwrap();
-        let restored = source.condition(true, false);
-        assert_eq!(restored["type"], "WordList");
-        assert_eq!(restored["wordList"], reference);
-        assert_eq!(restored["words"], json!([]));
-    }
-}

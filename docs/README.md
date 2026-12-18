@@ -4,7 +4,7 @@
 
 ## 目录约定
 
-项目目录只存放代码、构建配置和文档。离线工具放在仓库同级的 `../_local/SearchTool/tools/`，编译缓存和封装输出放在 `../_local/SearchTool/build/`。本地产品设计资料集中在 `docs/design/`，不随仓库发布。
+项目目录只存放代码、构建配置和文档。离线工具放在仓库同级的 `../_local/SearchTool/tools/`，编译缓存和封装输出放在 `../_local/SearchTool/build/`。
 
 ## 开发环境
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | `../_local/SearchTool/tools/rust-ui-lab/` | `toolchain/bin` 下的 Rust 1.100.0 和 Cargo、预填充的 `cargo-home`、`msvc` 下的 MSVC 14.52.37025 |
 | `../_local/SearchTool/tools/dotnet/` | .NET SDK 10.0.402 和私有运行时 Microsoft.NETCore.App 10.0.13 |
-| [NuGet.Config](../NuGet.Config) | 离线包源和全局包缓存。换机器时核对这里的本地路径以及 [dev.ps1](../dev.ps1) 使用的上级目录 |
+| [NuGet.Config](../NuGet.Config) | 离线包源位于 `../_cache/nuget-feed/`，包缓存位于 `../_cache/nuget/`。两个路径都相对于仓库根目录，与 [dev.ps1](../dev.ps1) 共用同一缓存 |
 | `../_local/SearchTool/tools/reader-production/` | `jdk.zip`、`payload/tika-app-3.3.3.jar` 和 zlib 包，版本与摘要见 [component-lock.json](../FileSearch/reader-worker/component-lock.json) |
 | `../_local/SearchTool/tools/xz-5.8.4/` | 封装使用的 `xz-5.8.4-windows.zip` |
 

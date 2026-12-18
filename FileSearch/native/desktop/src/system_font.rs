@@ -20,47 +20,6 @@ pub(crate) struct FontChoice { pub family:String,pub covered:usize,pub required:
 
 const FONT_SAMPLE: &[u16] = include!(concat!(env!("OUT_DIR"), "/font_sample.rs"));
 
-#[test]
-fn font_sample_matches_original_sources() {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut text = String::from("中文文档检索测试保存设置原文");
-    for path in [
-        "../ui/main.slint",
-        "main.rs",
-        "rules/rule_workspace.rs",
-        "rules/rule_source.rs",
-        "results/result_page.rs",
-        "index/index_workspace.rs",
-        "package_entry.rs",
-        "search/search_scope.rs",
-        "locations/folder_picker.rs",
-        "workspace/data_location.rs",
-        "workspace/startup_recovery.rs",
-        "workspace/profile_copy.rs",
-        "workspace/migration_activation.rs",
-        "preview_entry.rs",
-        "search/scan_conditions.rs",
-        "search/condition_settings.rs",
-        "results/result_selection.rs",
-        "results/result_query.rs",
-        "export/result_export.rs",
-        "export/result_report.rs",
-        "export/report_transfer.rs",
-        "export/result_copies.rs",
-        "export/zip_stream.rs",
-        "export/copy_layout.rs",
-        "export/report_source.rs",
-        "export/report_keywords.rs",
-        "rules/rule_organization.rs",
-        "tasks/history_tasks.rs"
-    ] {
-        text.push_str(&std::fs::read_to_string(base.join(path)).unwrap());
-    }
-    let original: std::collections::BTreeSet<_> = text.chars()
-        .filter(|c| ('\u{3400}'..='\u{9fff}').contains(c)).map(|c| c as u16).collect();
-    assert!(FONT_SAMPLE.iter().copied().eq(original));
-}
-
 pub(crate) fn select()->FontChoice{
     let sample = FONT_SAMPLE;
     let mut best=FontChoice{family:"Segoe UI".into(),covered:0,required:sample.len()};

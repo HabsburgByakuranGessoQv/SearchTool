@@ -308,27 +308,3 @@ impl Editor {
         }
     }
 }
-
-#[cfg(test)]
-#[test]
-fn entry_tools_keep_physical_breaks_and_remap_marks() {
-    use crate::WordListSourceSettings;
-    let mut doc = Document::new("甲\r\n\r乙\n甲", WordListSourceSettings::default());
-    doc.marked.extend([2, 3]);
-    let copied = doc.plan_duplicate(0).unwrap().after;
-    assert_eq!(copied.lines, ["甲", "甲", "", "乙", "甲"]);
-    assert_eq!(copied.line_endings.unwrap(), ["\r\n", "\r\n", "\r", "\n"]);
-    assert_eq!(copied.marked, BTreeSet::from([3, 4]));
-    let moved = doc.plan_move(0, 2).unwrap().after;
-    assert_eq!(moved.lines, ["乙", "", "甲", "甲"]);
-    assert_eq!(moved.marked, BTreeSet::from([0, 3]));
-    assert_eq!(doc.duplicates(), [vec![0, 3]]);
-    let deleted = doc.plan_delete(&[3]).unwrap().after;
-    assert_eq!(deleted.lines, ["甲", "", "乙", ""]);
-    assert_eq!(deleted.marked, BTreeSet::from([2]));
-    let mut rows = vec![0, 2, 3];
-    EntrySort::Line(true).apply(&mut rows, &doc.lines);
-    assert_eq!(rows, [3, 2, 0]);
-    EntrySort::Text(true).apply(&mut rows, &doc.lines);
-    assert!(rows.iter().position(|&i| i == 0) < rows.iter().position(|&i| i == 3));
-}

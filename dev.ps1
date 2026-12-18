@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference='Stop'
 $base=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $directory=[IO.Path]::GetFullPath($WorkingDirectory)
-if (!$directory.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $directory -PathType Container)) { throw 'Working directory must be an existing directory under D:\SSS\codex.' }
+if (!$directory.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $directory -PathType Container)) { throw 'Working directory must be an existing directory under the repository parent.' }
 if (![IO.Path]::IsPathFullyQualified($FilePath) -or $FilePath.Replace('/','\').StartsWith('\\',[StringComparison]::Ordinal)) { throw 'Choose a fully qualified local executable or script.' }
 $workingItem=Get-Item -LiteralPath $directory -Force
 for(;$null -ne $workingItem;$workingItem=$workingItem.Parent) {
@@ -34,7 +34,7 @@ try {
         [IO.Directory]::CreateDirectory($path)|Out-Null
         $item=Get-Item -LiteralPath $path -Force
         for(;$null -ne $item;$item=$item.Parent) {
-            if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Development storage must use ordinary D: directories.' }
+            if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Development storage must use ordinary local directories.' }
         }
     }
     Set-Location -LiteralPath $directory

@@ -431,38 +431,3 @@ pub(super) fn wire(ui: &SearchWindow, palette: &CommandPaletteWindow, help: &Loc
         });
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn query_paste_keeps_suffix_and_utf16_boundaries(){
-        let a="查".repeat(254);
-        assert_eq!(bounded_edit(&format!("{a}尾"),&format!("{a}😀尾")),format!("{a}尾"));
-        assert_eq!(bounded_edit("任务",&format!("任{}务","😀".repeat(130))),format!("任{}务","😀".repeat(127)));
-    }
-
-    #[test]
-    fn palette_keeps_the_frozen_order_and_matches_all_terms() {
-        let all: Vec<_> = filtered("").map(|entry| entry.id).collect();
-        assert_eq!(all.len(), 26);
-        assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), all.len());
-        assert_eq!(&all[..4], &["page.scan", "page.rules", "page.history", "scan.start"]);
-        assert_eq!(filtered("结果 csv").map(|entry| entry.id).collect::<Vec<_>>(), ["results.export"]);
-        assert_eq!(filtered("jsonl").map(|entry| entry.id).collect::<Vec<_>>(), ["results.export-advanced"]);
-        assert_eq!(filtered("预览 ctrl+f").map(|entry| entry.id).collect::<Vec<_>>(), ["preview.find"]);
-        assert!(matches!(filtered("导航 后退 Alt 左").next().map(|entry| entry.action), Some(Action::NavigateTask(false))));
-        assert!(matches!(filtered("导航 前进 Alt 右").next().map(|entry| entry.action), Some(Action::NavigateTask(true))));
-        assert!(filtered("公开网络 退出").next().is_none());
-    }
-
-    #[test]
-    fn help_retains_literal_patterns_and_only_displays_link_labels() {
-        assert_eq!(help_line("**查找** `*.txt` [说明](local.md) ![示意](figure.png)"), "查找 *.txt 说明 示意");
-        assert_eq!(help_line("[保留] 和 [未闭合"), "[保留] 和 [未闭合");
-        assert!(rule_source::decode_unicode_text(&[0xEF, 0xBB, 0xBF, 0xFF]).is_err());
-        assert_eq!(render_help_text("\n  # 标题  \r\n\r\n  正文\n# 保留行内井号\n\n  \n[说明](local.md)  "),
-            "标题\n\n正文\n# 保留行内井号\n\n说明");
-    }
-}

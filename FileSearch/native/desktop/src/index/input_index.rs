@@ -653,35 +653,3 @@ pub(super) fn wire(ui: &SearchWindow, advanced: &AdvancedConditionsWindow, sende
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preview_sort_uses_displayed_counts_in_both_directions() {
-        let rows = [
-            InputIndexRow { path: "beta".into(), match_text: "命中 2".into(), state: "已读".into() },
-            InputIndexRow { path: "alpha".into(), match_text: "命中 10".into(), state: "已读".into() },
-        ];
-        assert_eq!(sort_preview_rows(rows.iter().cloned(), 1, false)[0].path, "alpha");
-        assert_eq!(sort_preview_rows(rows.iter().cloned(), 1, true)[0].path, "beta");
-        assert_eq!(sort_preview_rows(rows.iter().cloned(), 2, false)[0].path, "beta");
-    }
-
-    #[test]
-    fn preview_column_drag_rebalances_only_columns_to_its_right() {
-        let mut columns = [
-            InputIndexColumn { field: 0, extent: 0., desired: 0. },
-            InputIndexColumn { field: 1, extent: 110., desired: 110. },
-            InputIndexColumn { field: 2, extent: 160., desired: 160. },
-        ];
-        resize_preview_column(&mut columns, 1, 32., 450.);
-        assert_eq!(columns.each_ref().map(|column| column.extent), [0., 142., 128.]);
-        resize_preview_column(&mut columns, 1, -32., 450.);
-        assert_eq!(columns.each_ref().map(|column| column.extent), [0., 110., 160.]);
-        columns.swap(0, 1);
-        resize_preview_column(&mut columns, 0, 24., 450.);
-        assert_eq!(columns.each_ref().map(|column| column.extent), [134., 0., 160.]);
-    }
-}

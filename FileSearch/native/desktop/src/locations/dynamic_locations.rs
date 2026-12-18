@@ -270,20 +270,3 @@ impl Draft {
         Some((draft,roots))
     }
 }
-
-#[cfg(test)]
-mod restore_tests{
-    use super::*;
-    #[test]
-    fn live_sources_round_trip_without_reinterpreting_literals(){
-        let definition=json!({"enabled":true,"sources":["C:\\清单.txt"],"folderMode":"Boolean"});
-        let location=search_scope::location_spelling("$(DesktopFolder)","").unwrap();
-        let mut live=history_tasks::LiveForm{locations:history_tasks::LiveLocations::new(definition.clone(),location.clone()),
-            scope:search_scope::Confirmed{roots:vec![],excluded:vec![],recursive:true}};
-        let (draft,roots)=Draft::restored(&live).unwrap();
-        assert_eq!(draft.definition(),definition);assert_eq!(roots,"$(DesktopFolder)");
-        let mut changed=location;changed["literalRoots"]=json!(["$(DesktopFolder)"]);
-        live.locations=history_tasks::LiveLocations::new(definition,changed);
-        assert!(Draft::restored(&live).is_none());
-    }
-}

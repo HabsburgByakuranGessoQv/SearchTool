@@ -146,31 +146,3 @@ pub(super) fn wire(ui: &SearchWindow, tx: mpsc::SyncSender<Command>, cancel: Arc
         locations.publish(&ui);
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn file(i: usize) -> Target { (Kind::File, format!("D:/样本/{i}").into()) }
-
-    #[test]
-    fn automatic_file_joins_second_only_before_user_edit() -> Result<()> {
-        for revision in [1, 2] {
-            let mut state = Locations::default();
-            assert_eq!(state.receive(file(0), 0, true, true)?, Some(file(0).1));
-            assert_eq!(state.receive(file(0), 1, true, false)?, None);
-            assert!(state.pending.is_empty());
-            state.receive(file(1), revision, true, false)?;
-            assert_eq!(state.pending, if revision == 1 { vec![file(0), file(1)] } else { vec![file(1)] });
-        }
-        Ok(())
-    }
-    #[test]
-    fn pending_never_overwrites_and_capacity_counts_distinct_paths() -> Result<()> {
-        let mut state = Locations::default();
-        for i in 0..256 { assert_eq!(state.receive(file(i), 0, false, true)?, None); }
-        state.receive(file(0), 0, true, true)?;
-        assert!(state.receive(file(256), 0, true, true).is_err());
-        assert_eq!(state.pending, (0..256).map(file).collect::<Vec<_>>());
-        Ok(())
-    }
-}

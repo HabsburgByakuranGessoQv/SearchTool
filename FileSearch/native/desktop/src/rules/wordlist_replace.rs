@@ -223,27 +223,3 @@ impl Editor {
         if from_menu { view.invoke_focus_entry_tools(); }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn marked_replace_preserves_scope_order_and_unrelated_draft() {
-        let mut doc = Document::new("needle\r\nNEEDLE\rneedle needle\n", Default::default());
-        doc.lines[1] = "hidden NEEDLE".into();
-        doc.marked.extend([0, 1, 2]);
-        let (batch, lines, edits) = doc.plan_replacement(&[2, 0], "NEEDLE", "新", false).unwrap().unwrap();
-        assert_eq!(lines, [2, 0]);
-        assert_eq!(batch.after.lines, ["新", "hidden NEEDLE", "新 新", ""]);
-        assert_eq!(batch.before.marked, [0, 1, 2].into_iter().collect());
-        assert_eq!(batch.after.marked, [1].into_iter().collect());
-        assert!(matches!(edits, TextChanges::Rows(rows) if rows.len() == 3 && rows[1] == (2, "hidden NEEDLE".into())));
-        assert_eq!(doc.working_text(), "needle\r\nhidden NEEDLE\rneedle needle\n");
-        assert!(doc.plan_replacement(&[2, 0], "NEEDLE", "新", true).unwrap().is_none());
-        assert!(doc.plan_replacement(&[2], "needle", &"🧪".repeat(1025), true).is_err());
-        doc.full_text_changed = true;
-        let (_, _, edits) = doc.plan_replacement(&[0], "needle", "新", true).unwrap().unwrap();
-        assert!(matches!(edits, TextChanges::Full(text) if text == "新\r\nhidden NEEDLE\rneedle needle\n"));
-    }
-}

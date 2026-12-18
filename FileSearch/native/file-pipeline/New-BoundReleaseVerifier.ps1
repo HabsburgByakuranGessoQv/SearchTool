@@ -24,7 +24,7 @@ $Package=(Resolve-Path -LiteralPath $Package).Path
 $Output=[IO.Path]::GetFullPath($Output)
 if(!$Package.StartsWith($work+'\',[StringComparison]::OrdinalIgnoreCase) -or
     !$Output.StartsWith($work+'\',[StringComparison]::OrdinalIgnoreCase) -or
-    (Test-Path -LiteralPath $Output)){throw 'Use a frozen D: work package and a fresh work output'}
+    (Test-Path -LiteralPath $Output)){throw 'Use an existing package and a new output path under the build directory'}
 function Hash($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
 $expected=[ordered]@{'layout.json'=$LayoutSha256;'program.tar.xz'=$ImageSha256;'bootstrap/xzdec.exe'=$DecoderSha256}
 if($ProductionData -and !$PreviewExeSha256){throw 'Production data requires a bound desktop executable'}

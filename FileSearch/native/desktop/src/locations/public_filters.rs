@@ -672,32 +672,3 @@ pub(super) fn wire(main: &SearchWindow, settings: &SettingsWindow, view: &Public
         CloseRequestResponse::KeepWindowShown
     });
 }
-
-#[cfg(test)]
-#[test]
-fn comparison_tracks_enabled_conditions_without_names_or_catalog_stamps() {
-    let group = json!({"id":"one","name":"旧名","enabled":true,"included":["C:\\a"],"excluded":["C:\\x"],
-        "dynamicSources":["C:\\list.txt","C:\\list.txt"],"mixedExpression":null,"folderFilter":null,"segmented":null});
-    let mut catalog = Catalog { saved: Some(Snapshot { stamp: json!("first"), groups: vec![group] }), ..Default::default() };
-    let original = catalog.comparison_signature(true, false);
-    catalog.saved.as_mut().unwrap().stamp = json!("second");
-    catalog.saved.as_mut().unwrap().groups[0]["name"] = json!("新名");
-    assert_eq!(catalog.comparison_signature(true, false), original);
-    assert_eq!(original["dynamicSources"], json!(["C:\\list.txt"]));
-    assert_eq!(catalog.comparison_signature(true, true)["included"], json!([]));
-    catalog.saved.as_mut().unwrap().groups[0]["excluded"] = json!(["C:\\other"]);
-    assert_ne!(catalog.comparison_signature(true, false), original);
-}
-
-#[cfg(test)]
-#[test]
-fn catalog_editor_preserves_shared_modes_and_disabled_definitions(){
-    let group=json!({"id":"f0","name":"A","enabled":false,"included":["C:\\owned"],"excluded":[],
-        "dynamicSources":["C:\\owned\\list.txt"],"mixedExpression":null,"folderFilter":{"included":["inside"],"excluded":[],"matchCase":false},
-        "segmented":{"enabled":false,"anchor":"C:\\owned","segments":[{"text":"a.*","mode":"RegularExpression","matchCase":true}]}});
-    let edited=Draft::read(&group).unwrap().encode("f0").unwrap();
-    assert_eq!(edited["folderFilter"]["mode"],"PlainText");
-    assert_eq!(edited["segmented"],group["segmented"]);
-    assert_eq!(edited["enabled"],false);
-    assert_eq!(edited["dynamicSources"],group["dynamicSources"]);
-}

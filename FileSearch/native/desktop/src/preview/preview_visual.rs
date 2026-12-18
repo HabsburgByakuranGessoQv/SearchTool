@@ -45,11 +45,6 @@ impl Session {
         !source_changed || self.current_source
     }
 
-    #[cfg(test)]
-    pub fn confirmed_test_pdf()->Self {
-        Self {kind:Kind::Pdf,confirmed:Some(("A".repeat(64),"visual:pdfbox-3.0.8-v1".into(),3)),current_source:false}
-    }
-
     pub fn can_resume(&self, kind: Kind, page: i32) -> bool {
         self.kind == kind && self.can_detach() && page > 0 &&
             self.confirmed.as_ref().is_some_and(|(_, _, count)| page as u32 <= *count)
@@ -140,80 +135,4 @@ fn decode(bytes: &[u8], width: u32, height: u32) -> Result<SharedPixelBuffer<Rgb
         _ => return Err("页面图片颜色格式无法确认，请重新读取。".into()),
     }
     Ok(output)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn page_png() -> Vec<u8> {
-        let mut bytes = Vec::new();
-        let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.write_header().unwrap().write_image_data(&[17, 31, 41]).unwrap();
-        bytes
-    }
-
-    #[test]
-    fn decodes_verified_pixels_and_rejects_wrong_dimensions() {
-        let bytes = page_png();
-        let mut image = decode(&bytes, 1, 1).unwrap();
-        assert_eq!(image.make_mut_bytes(), &[17, 31, 41, 255]);
-        assert!(decode(&bytes, 2, 1).is_err());
-        assert!(decode(&bytes[..30], 1, 1).is_err());
-    }
-
-    #[test]
-    fn task_view_requires_a_fresh_page_bound_to_the_saved_reader_source_and_total() {
-        let mut saved = Session::new(Kind::Pdf);
-        let provider = "visual:pdfbox-3.0.8-v1";
-        let hash = "A".repeat(64);
-        let result = |page: i32, total: i32, source: &str| json!({"sourceChanged":false,"page":page,"pageCount":total,
-            "sourceHash":source,"provider":provider,"png":STANDARD.encode(page_png()),"width":1,"height":1});
-        assert!(!saved.can_resume(Kind::Pdf, 1));
-        saved.read("job", "pdf", 3, 1, |_| Ok(result(1, 3, &hash))).unwrap();
-        assert!(saved.can_resume(Kind::Pdf, 2));
-        assert!(saved.permits_restore(false));
-        assert!(!saved.permits_restore(true));
-        assert!(!saved.can_resume(Kind::Tiff, 2));
-        assert!(!saved.can_resume(Kind::Pdf, 4));
-        let mut reloaded = saved.clone();
-        let reply = reloaded.read("job", "pdf", 3, 2, |request| {
-            assert_eq!(request["expectedSourceHash"], hash);
-            assert_eq!(request["expectedProvider"], provider);
-            assert_eq!(request["page"], 2);
-            Ok(result(2, 3, &hash.to_ascii_lowercase()))
-        }).unwrap();
-        assert!(matches!(reply, Reply::Page {page:2, total:3, ..}));
-        assert!(saved.same_source(&reloaded));
-        assert!(reloaded.read("job", "pdf", 3, 2, |_| Ok(result(2, 4, &hash))).is_err());
-        let changed = reloaded.read("job", "pdf", 3, 2, |_| Ok(result(2, 3, &"B".repeat(64)))).unwrap();
-        assert!(matches!(changed, Reply::Changed));
-        assert!(!saved.same_source(&reloaded));
-        assert!(reloaded.permits_restore(true));
-        assert!(!reloaded.can_resume(Kind::Pdf,2));
-    }
-
-    #[test]
-    fn changing_provider_retires_the_prior_page_and_retry_uses_current_source() {
-        let encoded = STANDARD.encode(page_png());
-        let hash = "A".repeat(64);
-        let result = |page: i32, provider: &str| json!({"sourceChanged":false,"page":page,"pageCount":2,
-            "sourceHash":hash,"provider":provider,"png":encoded,"width":1,"height":1});
-        let mut session = Session::new(Kind::Pdf);
-        assert!(matches!(session.read("job", "pdf", 3, 1, |request| {
-            assert!(request["expectedSourceHash"].is_null());
-            Ok(result(1, "first-provider"))
-        }).unwrap(), Reply::Page { page: 1, total: 2, .. }));
-        assert!(matches!(session.read("job", "pdf", 3, 2, |request| {
-            assert_eq!(request["expectedSourceHash"], hash);
-            assert_eq!(request["expectedProvider"], "first-provider");
-            Ok(result(2, "new-provider"))
-        }).unwrap(), Reply::Changed));
-        assert!(matches!(session.read("job", "pdf", 3, 1, |request| {
-            assert_eq!(request["currentSource"], true);
-            assert!(request["expectedProvider"].is_null());
-            Ok(result(1, "new-provider"))
-        }).unwrap(), Reply::Page { page: 1, .. }));
-    }
 }

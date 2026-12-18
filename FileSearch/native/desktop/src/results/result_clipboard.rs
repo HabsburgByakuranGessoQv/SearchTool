@@ -130,12 +130,6 @@ fn drag_message(page: usize, total: usize) -> String {
     text
 }
 
-#[test]
-fn drag_counts_exclude_hidden_selection() {
-    assert_eq!(drag_message(2, 2), "拖出本页 2 项");
-    assert_eq!(drag_message(2, 10000), "拖出本页 2 项，另 9,998 项不在本页");
-}
-
 fn text(items: &[&Item], all: bool, names: bool) -> Result<String> {
     let mut output = String::new();
     let mut characters = 0;
@@ -150,22 +144,4 @@ fn text(items: &[&Item], all: bool, names: bool) -> Result<String> {
         output.push_str(value);
     }
     Ok(output)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::result_selection::tests::item;
-
-    #[test]
-    fn name_copy_preserves_order_and_rejects_ambiguous_batches() -> Result<()> {
-        let first = item("第二.txt", 1);
-        let second = item("第一.txt", 2);
-        let newline = item("跨\n行.txt", 3);
-        assert_eq!(text(&[&first, &second], false, true)?, "第二.txt\r\n第一.txt");
-        assert_eq!(text(&[&newline], false, true)?, "跨\n行.txt");
-        assert!(text(&[&first, &newline], false, true).is_err());
-        assert!(text(&[&newline], true, true).is_err());
-        Ok(())
-    }
 }

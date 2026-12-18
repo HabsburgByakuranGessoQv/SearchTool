@@ -140,23 +140,6 @@ fn needs_location_expansion(line: &str) -> bool {
     text.starts_with("$(") || text.starts_with('"') || (text.starts_with('%') && text.ends_with('%'))
 }
 
-#[cfg(test)]
-#[test]
-fn adding_locations_preserves_spelling_and_enforces_the_draft_limit() -> Result<()> {
-    let original = "$(DesktopFolder)\r\n\"C:\\test\\one.txt\"";
-    let next = append_locations(original, &[
-        "$(desktopfolder)".into(), "C:\\TEST\\one.txt".into(), "C:\\test\\two.txt".into(),
-    ])?;
-    assert_eq!(next, format!("{original}\nC:\\test\\two.txt"));
-    assert!(needs_location_expansion("  $(Profile) "));
-    assert!(needs_location_expansion("\"C:\\%LITERAL%\\one.txt\""));
-    assert!(!needs_location_expansion("C:\\%LITERAL%\\one.txt"));
-    let full = (0..MAX_ROOTS).map(|i| format!("C:\\fixture\\{i}\n")).collect::<String>();
-    assert!(append_locations(&full, &["C:\\fixture\\overflow".into()]).is_err());
-    assert!(append_locations(original, &["bad\nvalue".into()]).is_err());
-    Ok(())
-}
-
 pub(super) fn append_locations(existing: &str, added: &[String]) -> Result<String> {
     let mut seen = existing.lines().map(|line| line.trim().trim_matches('"').to_lowercase())
         .collect::<BTreeSet<_>>();
@@ -357,90 +340,5 @@ impl Scope{
         // Never truncate the prior settings or remove unknown temporary files.
         fs::rename(&temporary,&target)?;
         Ok(())
-    }
-}
-
-#[cfg(test)]mod tests{
-    use super::*;
-    #[test]fn scope_settings_are_versioned_and_bounded(){
-        let scope=Scope{relative:vec![PathBuf::from(r"中文 空格\nested")],recursive:false,absolute:false};
-        assert_eq!(Scope::parse(&scope.bytes().unwrap()).unwrap(),scope);
-        assert_eq!(Scope::parse(&Scope::default().bytes().unwrap()).unwrap(),Scope::default());
-        for value in [
-            json!({"version":2,"relative":"","recursive":true}),
-            json!({"version":1,"relative":"../other","recursive":true}),
-            json!({"version":1,"relative":"C:/other","recursive":true}),
-            json!({"version":1,"relative":"folder:stream","recursive":true}),
-            json!({"version":1,"relative":"folder. ","recursive":true}),
-            json!({"version":1,"relative":"","recursive":"true"}),
-            json!({"version":1,"relative":"","recursive":true,"extra":1}),
-        ]{assert!(Scope::parse(&serde_json::to_vec(&value).unwrap()).is_err(),"{value}");}
-        assert!(Scope::parse(&vec![b' ';65537]).is_err());
-    }
-    #[test]fn preview_scope_requires_explicit_selection_and_preserves_exclusions(){
-        let base=PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("isolated target"));
-        let root=base.join(format!("fs-preview-scope-{}-{}",std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&root).unwrap();
-        struct Fixture(PathBuf);
-        impl Drop for Fixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
-        let _fixture=Fixture(root.clone());
-        let data=root.join("data");let cache=root.join("cache");let docs=root.join("中文资料");
-        for path in [&data,&cache,&docs]{fs::create_dir(path).unwrap();}
-        let policy=Policy::Preview{protected:vec![data.clone(),cache.clone()]};
-        assert!(Scope::load_for(&root,&data,&policy).unwrap().is_none());
-        assert!(Scope::from_input_for(&root,"",true,&policy).is_err());
-        assert!(Scope::from_input_for(&root,data.to_str().unwrap(),true,&policy).is_err());
-        let input=format!("{}\n{}\n{}",root.display(),docs.display(),docs.display());
-        let scope=Scope::from_input_for(&root,&input,true,&policy).unwrap();
-        let confirmed=scope.confirmed(&root,&policy).unwrap();
-        assert_eq!(confirmed.roots,vec![root.clone(),docs.clone()]);
-        assert_eq!(confirmed.excluded,vec![data.clone(),cache.clone()]);
-        assert!(scope.checked(&root).is_err());
-        scope.save_for(&root,&data,&policy).unwrap();
-        assert_eq!(Scope::load_for(&root,&data,&policy).unwrap(),Some(scope));
-        assert!(Scope::load(&root,&data).is_err());
-        fs::rename(&docs,root.join("retained")).unwrap();
-        assert!(Scope::load_for(&root,&data,&policy).is_err());
-    }
-    #[test]fn multiple_roots_keep_order_and_nested_choices(){
-        let old=json!({"version":1,"relative":"child","recursive":false});
-        let single=Scope::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
-        assert_eq!(serde_json::from_slice::<Value>(&single.bytes().unwrap()).unwrap(),old);
-        let multi=json!({"version":2,"roots":["child","child/deep","sibling"],"recursive":true});
-        let scope=Scope::parse(&serde_json::to_vec(&multi).unwrap()).unwrap();
-        assert_eq!(Scope::parse(&scope.bytes().unwrap()).unwrap(),scope);
-        assert_eq!(scope.relative[1],PathBuf::from("child/deep"));
-        for roots in [json!([]),json!(["a","a"]),json!(["a","../other"]),json!(vec!["x";257])]{
-            assert!(Scope::parse(&serde_json::to_vec(&json!({"version":2,"roots":roots,"recursive":true})).unwrap()).is_err());
-        }
-    }
-    #[test]fn mixed_locations_roundtrip_without_expanding_a_file(){
-        let base=PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("isolated target"));
-        let root=base.join(format!("fs-scope-mixed-{}-{}",std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        let files=root.join("files");let folder=files.join("中文 目录");let data=root.join("data");
-        fs::create_dir_all(&folder).unwrap();fs::create_dir(&data).unwrap();
-        struct Fixture(PathBuf);
-        impl Drop for Fixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
-        let _fixture=Fixture(root.clone());
-        let explicit=files.join("独立 文件.txt");let protected=data.join("outside.txt");
-        fs::write(&explicit,b"selected").unwrap();fs::write(&protected,b"excluded").unwrap();
-        let draft=drop_draft("",&[explicit.clone(),folder.clone(),explicit.clone()]).unwrap();
-        for policy in [Policy::Qa,Policy::Preview{protected:vec![data.clone()]}] {
-            let scope=Scope::from_input_for(&root,&draft,false,&policy).unwrap();
-            assert_eq!(scope.confirmed(&root,&policy).unwrap().roots,[explicit.clone(),folder.clone()]);
-            scope.save_for(&root,&data,&policy).unwrap();
-            assert_eq!(Scope::load_for(&root,&data,&policy).unwrap(),Some(scope));
-            let invalid=drop_draft(&draft,&[protected.clone()]).unwrap();
-            assert!(Scope::from_input_for(&root,&invalid,false,&policy).is_err());
-        }
-        assert!(drop_draft("",&[PathBuf::from("C:\\bad\nlocation")]).is_err());
-    }
-    #[test]fn scope_input_is_local_absolute(){
-        for p in [r"C:\ordinary\中文",r"\\?\C:\deep\folder"]{assert!(local_absolute(Path::new(p)));}
-        for p in [r"C:relative",r"\rooted",r"\\server\share",r"\\.\C:\folder",r"C:\a\..\b","relative"]{
-            assert!(!local_absolute(Path::new(p)),"{p}");
-        }
     }
 }

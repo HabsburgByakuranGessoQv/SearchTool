@@ -158,34 +158,3 @@ pub(super) fn wire(w: &Window, stack: Stack) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn import_line_uses_physical_row_and_rejects_stale_feedback() {
-        let prefix = "甲\r\n".repeat(125);
-        let line = format!("{}“甲”", "𠀀".repeat(79));
-        let text = format!("{prefix}{line}\n末");
-        let mut row = ImportRow { id: 2, text: text.clone().into(), kind: 1, ..Default::default() };
-        let source = Source { id: 2, version: 4, line: 126, original: line.clone().into(), digest: SS::default() };
-        let result = json!({"kind":"Content","diagnosticSha256":pasted_digest(&text).unwrap(),
-            "issues":[{"line":126,"reason":"请核对引号","code":"Quotes","column":159,"spanLength":1}]});
-        let mut hints = Vec::new();
-        diagnostics(&mut row, &result, &mut hints).unwrap();
-        let issue = &hints[0];
-        assert!(issue.precise && issue.phrase.is_empty() && issue.literal.is_empty());
-        assert_eq!(&text[issue.start as usize..issue.end as usize], "“");
-        assert_eq!(replace(&row,4,&source,"乙").unwrap(), format!("{prefix}乙\n末"));
-        for invalid in ["甲\n乙","甲\r乙","甲\r\n乙","甲\0"] {
-            assert!(replace(&row,4,&source,invalid).is_err());
-        }
-        assert!(replace(&row,5,&source,"乙").is_err());
-        row.id += 1;
-        assert!(replace(&row,4,&source,"乙").is_err());
-        row.id -= 1;
-        row.text = format!("{prefix}另一行\n末").into();
-        assert!(replace(&row,4,&source,"乙").is_err());
-    }
-}

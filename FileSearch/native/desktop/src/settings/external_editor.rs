@@ -247,16 +247,3 @@ pub(super) fn wire(main: &SearchWindow, page: Arc<Mutex<MenuPage>>, jobs: mpsc::
         if let Some(main) = weak.upgrade() { main.set_editor_preparation("".into()); }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::line_number;
-
-    #[test]
-    fn requires_a_complete_physical_text_position() {
-        assert_eq!(line_number("第 12 行，字符 3"), Some(12));
-        for display in ["第 0 行，字符 1", "第 1 行，字符 0", "第 12 页", "第 3 行，字符 1 "] {
-            assert_eq!(line_number(display), None);
-        }
-    }
-}

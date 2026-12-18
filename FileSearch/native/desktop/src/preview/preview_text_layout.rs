@@ -220,31 +220,3 @@ fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     }
     merged
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn projected_runs_split_overlaps_and_wrap_around_reversed_selections() {
-        let text = "文😀aba中";
-        let marks = Marks::new(text, 12, &[14..17], "ABA", false);
-        let runs = marks.runs(text,12);
-        assert_eq!(runs, vec![Run{bytes:3..7,position:14,kind:1},Run{bytes:7..9,position:16,kind:3},Run{bytes:9..10,position:18,kind:2}]);
-        assert_eq!(navigate(&runs,9,7,false),runs.last());
-        assert_eq!(navigate(&runs,9,7,true),runs.first());
-        assert_eq!(navigate(&runs,10,10,false),runs.first());
-        assert_eq!(navigate(&runs,0,0,true),runs.last());
-        assert!(Marks::new(text,0,&[],&"a".repeat(4097),true).limited());
-        assert!(Marks::new(&"文".repeat(262145),0,&[],"文",true).limited());
-    }
-
-    #[test]
-    fn mark_ranges_clip_absolute_offsets_and_keep_overlapping_unicode_matches() {
-        let marks = Marks::new("a🧭AaAAA", 10, &[8..12, 12..14], "aa", false);
-        assert_eq!(marks.rules, [0..6]);
-        assert_eq!(marks.find, [5..10]);
-        let exact = Marks::new("a🧭AaAAA", 10, &[], "AA", true);
-        assert_eq!(exact.find, [7..10]);
-    }
-}

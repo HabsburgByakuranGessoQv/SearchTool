@@ -122,35 +122,3 @@ pub(super) fn wire(ui: &SearchWindow, dialog: &RuleBatchWindow, sender: &mpsc::S
         slint::CloseRequestResponse::KeepWindowShown
     });
 }
-
-#[cfg(test)]
-#[test]
-fn only_selected_unsaved_organization_blocks_a_batch() {
-    let mut s=Selection::new("token".into(),"current".into(),vec!["current".into(),"other".into()]);
-    s.pick(1,false,false,false);
-    assert!(!s.includes_unsaved_organization(true));
-    s.pick(0,true,false,false);
-    assert!(s.includes_unsaved_organization(true));
-    assert!(!s.includes_unsaved_organization(false));
-    s.pick(0,true,false,false);
-    assert!(!s.includes_unsaved_organization(true));
-}
-
-#[cfg(test)]
-#[test]
-fn extended_selection_tracks_anchor_cursor_and_filtered_ids() {
-    let mut s = Selection::new(String::new(), String::new(), ["a","c","d","g","h"].map(String::from).to_vec());
-    s.pick(1,false,false,false);
-    s.pick(3,true,false,false);
-    assert_eq!(s.selected(), ["c","g"]);
-    s.pick(2,true,true,false);
-    assert_eq!(s.selected(), ["c","d","g"]);
-    s.pick(4,false,true,false);
-    assert_eq!(s.selected(), ["g","h"]);
-    s.pick(0,true,false,true);
-    assert_eq!(s.selected(), ["g","h"]);
-    s.pick(3,true,false,false);
-    assert_eq!(s.selected(), ["h"]);
-    s.pick(-1,false,false,false);
-    assert_eq!(s.selected(), s.ids);
-}

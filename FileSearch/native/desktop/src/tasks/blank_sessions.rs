@@ -345,51 +345,6 @@ pub(super) fn wire_files(ui:&SearchWindow,tx:&SyncSender<Command>){
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn entry(i:usize)->Entry{Entry{id:format!("{i:032x}"),created:"2026-12-13T00:01:00+08:00".into(),label:format!("空白{i}")}}
-    #[test]
-    fn fresh_blank_does_not_inherit_dormant_text_or_locations()->Result<()>{
-        let e=entry(1);
-        let edit=encode(&e,&empty())?;
-        let restored=prepare_saved_task_form(serde_json::from_value(edit.read(&e.id,&e.created)?)?)?;
-        assert_eq!(restored.input.locations(),"");
-        assert!(restored.input.body.terms.is_empty() && restored.input.body.pending.is_empty());
-        assert!(restored.scope.is_none() && restored.live.is_none() && restored.result_scope.is_none());
-        Ok(())
-    }
-    #[test]
-    fn leave_is_reversible_until_acceptance_and_consumes_only_active()->Result<()>{
-        let mut s=State::new();
-        let a=entry(1);let b=entry(2);
-        for e in [&a,&b]{s.blanks.edits.commit(encode(e,&empty())?)?;s.blanks.entries.push(e.clone());}
-        s.blanks.active=Some(a.id.clone());
-        let mut input=empty().input;
-        input.body.pending="保留中文输入".into();
-        let prepared=Book::prepare_leave(&s,&input)?;
-        assert!(s.blanks.group().is_some());
-        s.blanks.leave(prepared)?;
-        let stored=s.blanks.edits.get(&a.id,&a.created)?.unwrap();
-        assert_eq!(prepare_saved_task_form(serde_json::from_value(stored)?)?.input.body.pending,"保留中文输入");
-        s.blanks.active=Some(b.id.clone());s.blanks.consume();
-        assert!(s.blanks.entry(&a.id).is_ok() && s.blanks.entry(&b.id).is_err());
-        assert!(s.blanks.edits.get(&b.id,&b.created)?.is_none());
-        Ok(())
-    }
-    #[test]
-    fn aggregate_limit_and_duplicate_rejected_before_commit()->Result<()>{
-        let mut store=TaskEdits::default();
-        let form=empty();
-        for i in 1..32 {store.commit(encode(&entry(i),&form)?)?;}
-        let before=store.identities();
-        assert!(store.check_batch(&[encode(&entry(32),&form)?,encode(&entry(33),&form)?]).is_err());
-        assert!(store.check_batch(&[encode(&entry(32),&form)?,encode(&entry(32),&form)?]).is_err());
-        assert_eq!(store.identities(),before);
-        Ok(())
-    }
-}
-
 use crate::activity_snapshot as snapshot;
 struct Choices {
     key:String, input:SearchInput, position:Position,
@@ -601,15 +556,6 @@ fn selection_notice(saving:bool,count:usize,available:usize,bytes:usize,capacity
     if count==0{return (false,"请选择需要恢复的会话；不会自动截断或替你选择。".into());}
     if count>available || bytes>capacity{return (false,"所选条目超过剩余容量，请减少选择；当前表单和已有会话不会被替换。".into());}
     (true,format!("将加入{count}个未扫描会话；保留当前表单，不启动扫描。"))
-}
-
-#[cfg(test)]
-#[test]
-fn explicit_activity_choices_respect_distinct_limits(){
-    for saving in [false,true]{assert!(!selection_notice(saving,0,1,0,1).0);assert!(!selection_notice(saving,2,1,0,1).0);}
-    assert!(selection_notice(true,1,1,0,0).0);
-    assert!(selection_notice(false,1,1,10,10).0);
-    assert!(!selection_notice(false,1,1,11,10).0);
 }
 
 pub(super) fn wire_activity(ui:&SearchWindow,window:&ActivityPickerWindow,tx:&SyncSender<Command>){

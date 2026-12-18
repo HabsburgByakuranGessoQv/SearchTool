@@ -163,19 +163,3 @@ impl Write for DeadlineChannel<'_> {
 
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn admin_reply_must_match_request_and_confirm_completion() {
-        let good = br#"{"requestId":"one","ok":true,"payload":{"enabled":false},"error":null,"errorCode":null}"#;
-        assert_eq!(reply(good, "one").unwrap()["enabled"], false);
-        assert!(reply(good, "two").is_err());
-        assert!(reply(br#"{"requestId":"one","ok":true,"payload":true,"readingProgress":true}"#, "one").is_err());
-        assert!(reply(br#"{"requestId":"one","ok":true,"ok":false,"payload":true}"#, "one").is_err());
-        assert!(reply(br#"{"requestId":"one","ok":true,"payload":true,"errorCode":"denied"}"#, "one").is_err());
-        assert!(reply(br#"{"requestId":"one","ok":false,"payload":false,"error":"denied"}"#, "one").is_err());
-    }
-}

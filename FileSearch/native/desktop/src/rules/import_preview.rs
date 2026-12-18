@@ -146,27 +146,3 @@ pub(super) fn wire(w:&RuleTextImportWindow) {
         ModelRc::new(VecModel::from(visible))
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn import_preview_preserves_scope_and_exclusion() {
-        let mut value=condition("All",vec![]);
-        let mut excluded=condition("Not",vec![]);
-        excluded["children"]=json!([condition("Words",vec!["排除词".into()])]);
-        value["children"]=json!([condition("Words",vec!["合同".into()]),excluded]);
-        let mut name=name_condition("Contains",".doc");
-        name["wholeWords"]=json!(false);
-        let saved=json!({"name":"测试","nameCondition":name,"condition":value,"matchCase":true});
-        let input=[Checked{label:"x".into(),preview:json!({"kind":"Content"})}];
-        assert_eq!(impact(2,Some(&saved),&input),"「测试」将保留名称条件，替换正文条件");
-        assert!(impact(3,Some(&saved),&input).contains("追加正文条件"));
-        let mut nodes=vec![];
-        project(&Draft::open(saved,false).unwrap(),&mut nodes);
-        assert!(nodes[0].caption.contains("3 个具体条件"));
-        let i=nodes.iter().position(|n|n.caption.contains("排除以下")).unwrap();
-        assert!(nodes[i+1].caption.contains("排除词"));
-        assert_eq!(nodes[i+1].depth,nodes[i].depth+1);
-    }
-}

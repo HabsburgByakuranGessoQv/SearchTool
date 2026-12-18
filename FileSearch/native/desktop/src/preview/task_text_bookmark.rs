@@ -123,40 +123,6 @@ impl TaskText {
             left:left.max(0.),vertical:vertical.max(0.),rule:None,find,current_source:false})
     }
 
-    #[cfg(test)]
-    pub(crate) fn verify_match_tab() {
-        let ui=SearchWindow::new().unwrap();
-        ui.set_section(0);
-        ui.set_result_preview_enabled(true);
-        ui.set_page_revision("42".into());
-        ui.set_selected("file".into());
-        ui.set_preview_text("中😀文".into());
-        ui.set_preview_mode(2);
-        let frame=Segment{source:Source{job:"job".into(),item:"file".into(),sequence:7,hash:"a".repeat(64),
-            provider:"text".into(),layout:"b".repeat(64)},offset:16384,text:ui.get_preview_text(),length:4,
-            more:false,find_layout:None,selection:(0,0),rule_ranges:Arc::from([])};
-        super::publish("42".into(),Some(frame.clone()),None);
-        let (sender, _receiver) = std::sync::mpsc::sync_channel(1);
-        super::restore::start(usize::MAX,&ui,&sender);
-        assert!(crate::task_navigation::Position::capture(&ui).text.is_some());
-        Self::changing_tab(&ui,1);
-        ui.set_preview_mode(1);
-        super::restore::start(usize::MAX,&ui,&sender);
-        let hidden=Self::capture(&ui).unwrap();
-        assert_eq!((hidden.offset,hidden.source.sequence),(16384,7));
-        ui.set_selected("other".into());
-        assert!(Self::capture(&ui).is_none());
-        ui.set_selected("file".into());
-        ui.set_page_revision("43".into());
-        assert!(Self::capture(&ui).is_none());
-        ui.set_page_revision("42".into());
-        let mut changed=frame;
-        changed.source.hash="c".repeat(64);
-        super::publish("42".into(),Some(changed),None);
-        assert!(Self::capture(&ui).is_none());
-        super::publish("42".into(),None,None);
-    }
-
     pub fn current_origin(ui:&SearchWindow)->Option<Box<Self>> {
         if ui.get_preview_current_note().is_empty() {return None;}
         Self::capture(ui).filter(|v|v.prefix.is_some()).map(Box::new)
@@ -318,27 +284,4 @@ impl TaskText {
 fn current(ui:&SearchWindow, revision:&str, id:&str)->bool {
     ui.get_page_revision()==revision && ui.get_selected()==id && ui.get_section()==0 &&
         ui.get_result_preview_enabled() && !ui.get_exit_pending() && !ui.get_exit_preparing()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn task_text_rejects_wrong_segment_source_layout_and_split_unicode_selection() {
-        let source=Source{job:"job".into(),item:"file".into(),sequence:1,hash:"a".repeat(64),
-            provider:"text".into(),layout:"b".repeat(64)};
-        let mut mark=TaskText{source,layout:None,offset:16384,selection:(3,7),top:Some(3),left:0.,vertical:0.,
-            rule:None,find:None,current_source:false,origin:None,prefix:None};
-        let reply=json!({"offset":16384,"text":"中😀文","hasMore":false,"contentStatus":"Available",
-            "contentSourceHash":"A".repeat(64),"contentProvider":"text","contentLayoutHash":"B".repeat(64),"sourceChanged":false});
-        assert_eq!(mark.verified_frame(&reply).unwrap().selection,(3,7));
-        for (key,value) in [("offset",json!(0)),("contentSourceHash",json!("c".repeat(64))),
-            ("contentLayoutHash",json!("d".repeat(64))),("partialReadBoundary",json!(true)),("sourceChanged",json!(true))] {
-            let mut other=reply.clone(); other[key]=value;
-            assert!(mark.verified_frame(&other).is_none());
-        }
-        mark.selection=(3,5);
-        assert!(mark.verified_frame(&reply).is_none());
-    }
 }

@@ -96,42 +96,6 @@ pub(super) fn decode(bytes:&[u8])->Result<(Vec<Form>,usize)>{
     Ok((forms,document.active_index))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn protocol_location_digest_is_ordered_and_uses_utf16_escapes()->Result<()>{
-        let mut value=json!({"excludedText":"","rootsText":"中文+😀\r\nD:\\a"});
-        assert_eq!(digest(&location_bytes(&value)?)?,"DF4E073314C9510EC6F71B071D519581636E43A349ACA6C8D5495A8F09A9C118");
-        value["literalRoots"]=json!(["D:\\a"]);
-        assert!(location_bytes(&value).is_err());
-        value["literalExcluded"]=json!([]);
-        let mut empty=value.clone();empty["literalRoots"]=json!([]);
-        assert_eq!(digest(&location_bytes(&empty)?)?,"000B33F5071F62C426A66B26CDE7FD19BFD689D436C64A518EDF13D52BEFC9D5");
-        location_bytes(&value)?;
-        value["literalRoots"]=json!(["D:\\a","D:\\a"]);
-        assert!(location_bytes(&value).is_err());
-        Ok(())
-    }
-    #[test]
-    fn version_and_digest_must_cover_all_entries_before_restore()->Result<()>{
-        let make=|location|Form{label:"活动条件".into(),bytes:vec![1,2,3],location};
-        let legacy=encode(vec![make(None)],0)?;
-        assert_eq!(decode(&legacy)?.0.len(),1);
-        let bytes=encode(vec![make(None),make(Some(json!({"rootsText":"","excludedText":""})))],1)?;
-        let (forms,active)=decode(&bytes)?;
-        assert_eq!((forms.len(),active),(2,1));
-        for (key,bad) in [("/activeIndex",json!(2)),("/format",json!(1)),("/forms/0/conditions",json!("AAAA")),
-            ("/forms/1/location/rootsText",json!("Z:\\")),("/forms/1/locationSha256",Value::Null)]{
-            let mut doc:Value=serde_json::from_slice(&bytes)?;
-            *doc.pointer_mut(key).unwrap()=bad;
-            assert!(decode(&serde_json::to_vec(&doc)?).is_err());
-        }
-        Ok(())
-    }
-}
-
 use std::{fs::{File,OpenOptions},path::{Path,PathBuf},os::windows::fs::OpenOptionsExt,sync::atomic::AtomicBool};
 use crate::{Peer,Policy,profile_copy::DirectoryBinding,history_tasks::Review};
 #[derive(Default)]

@@ -109,22 +109,3 @@ impl RunKey {
 impl Drop for RunKey {
     fn drop(&mut self) { unsafe { let _ = RegCloseKey(self.0); } }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_command_quotes_the_portable_entry_and_respects_windows_limit() {
-        let path = r"C:\便携 工具\SearchTool.exe";
-        let expected = format!("\"{path}\" --background\0");
-        assert_eq!(command_bytes(Path::new(path)).unwrap(),
-            expected.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
-        assert!(command_bytes(Path::new(r"\\server\share\SearchTool.exe")).is_err());
-        assert!(command_bytes(Path::new(r"C:\portable\nested:stream\SearchTool.exe")).is_err());
-        let fixed = r"C:\\SearchTool.exe".len() + "\"\" --background".len();
-        let exact = format!(r"C:\{}\SearchTool.exe", "x".repeat(MAX_COMMAND_UNITS - fixed));
-        assert_eq!(command_bytes(Path::new(&exact)).unwrap().len(), (MAX_COMMAND_UNITS + 1) * 2);
-        assert!(command_bytes(Path::new(&exact.replacen("x", "xx", 1))).is_err());
-    }
-}

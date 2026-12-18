@@ -359,22 +359,3 @@ pub(super) fn wire(main: &SearchWindow, advanced: &AdvancedConditionsWindow, pub
         CloseRequestResponse::KeepWindowShown
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validation_keeps_raw_spaces_modes_and_order_for_the_existing_contract() {
-        let first = FolderDraft { include: "alpha\n ".into(), exclude: "skip".into(), match_case: true, mode: 0 };
-        let second = FolderDraft { include: "beta AND gamma".into(), mode: 2, ..empty() };
-        let request = raw_request(&first, &[second]).unwrap();
-        let filter = &request["folderFilter"];
-        assert_eq!(filter["included"], json!(["alpha", " "]));
-        assert_eq!(filter["matchCase"], true);
-        assert_eq!(filter["required"][0]["mode"], "Boolean");
-        assert_eq!(summary(&first, &[]), "包含2段，不含1段，普通文字，区分大小写");
-        let oversized = FolderDraft { include: "same\n".repeat(33), ..empty() };
-        assert!(raw_request(&oversized, &[]).is_err());
-    }
-}

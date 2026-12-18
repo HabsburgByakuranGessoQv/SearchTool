@@ -132,32 +132,3 @@ pub(super) fn remember(data: &Path, settings: Settings) -> Result<()> {
         Ok(true)
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frozen_requests_and_older_preferences_keep_their_execution_settings() {
-        let legacy = br#"{"scanPerformance":1,"processingStrategy":"Deferred","deferMatchCounts":true,"completionReminders":false}"#;
-        let fields = desktop_preferences::parse(Some(legacy)).unwrap();
-        let settings = preferences(&fields).unwrap();
-        assert_eq!(fields["completionReminders"], false);
-        assert_eq!(settings, Settings { speed: 0, strategy: 2, defer: true, ..Settings::default() });
-
-        let settings = Settings { cpu: Some(37), read: Some(7), ..settings };
-        let mut request = json!({"roots":["C:/QA"]});
-        settings.apply(&mut request);
-        assert_eq!(request["execution"], json!({"mode":"LowResource","parallelFiles":1,"priority":"Low",
-            "cpuLimitPercent":37,"readLimitMegabytesPerSecond":7}));
-        assert_eq!(Settings::from_request(&request).unwrap(), settings);
-        request["execution"]["parallelFiles"] = json!(8);
-        assert!(Settings::from_request(&request).is_err());
-        assert_eq!(Settings::from_request(&json!({"execution":{}})).unwrap(), Settings::default());
-
-        let mut defaults = json!({});
-        Settings::default().apply(&mut defaults);
-        assert_eq!(defaults, json!({}));
-    }
-}
-

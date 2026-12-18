@@ -9,31 +9,13 @@ namespace Search.Mcp;
 
 internal static class McpAdapter
 {
-    // Historical diagnostic only; revision rechecking alone does not fence output.
-    internal static Task RunRevisionOnlyFixtureAsync(Stream input, Stream output, string connectionId,
-        Func<CancellationToken, Task<McpCapabilities>> capabilities,
-        Func<McpStatusRequest, CancellationToken, Task<McpGuardedStatus>> status,
-        Func<McpSharedSearchRequest, CancellationToken, Task<McpSharedSearchPage>> shared,
-        Func<McpRevisionRequest, CancellationToken, Task<bool>> validateRevision, CancellationToken token) =>
-        RunCoreAsync(input, output, connectionId, capabilities, status, shared, validateRevision, null, token, null, null, null, null);
-
-    internal static Task RunWithLeaseAsync(Stream input, Stream output, string connectionId,
+    internal static async Task RunWithLeaseAsync(Stream input, Stream output, string connectionId,
         Func<CancellationToken, Task<McpCapabilities>> capabilities,
         Func<McpStatusRequest, CancellationToken, Task<McpGuardedStatus>> status,
         Func<McpSharedSearchRequest, CancellationToken, Task<McpSharedSearchPage>> shared,
         Func<McpRevisionRequest, CancellationToken, Task<McpOutputLease>> beginDelivery, CancellationToken token,
         Task? approved = null, Task? ended = null, Func<McpResultRequest, CancellationToken, Task<McpResultPage>>? results = null,
-        Func<McpDetailsRequest, CancellationToken, Task<McpDetails>>? details = null) =>
-        RunCoreAsync(input, output, connectionId, capabilities, status, shared, null, beginDelivery, token, approved, ended, results, details);
-
-    private static async Task RunCoreAsync(Stream input, Stream output, string connectionId,
-        Func<CancellationToken, Task<McpCapabilities>> capabilities,
-        Func<McpStatusRequest, CancellationToken, Task<McpGuardedStatus>> status,
-        Func<McpSharedSearchRequest, CancellationToken, Task<McpSharedSearchPage>> shared,
-        Func<McpRevisionRequest, CancellationToken, Task<bool>>? validateRevision,
-        Func<McpRevisionRequest, CancellationToken, Task<McpOutputLease>>? beginDelivery, CancellationToken token,
-        Task? approved, Task? ended, Func<McpResultRequest, CancellationToken, Task<McpResultPage>>? results,
-        Func<McpDetailsRequest, CancellationToken, Task<McpDetails>>? details)
+        Func<McpDetailsRequest, CancellationToken, Task<McpDetails>>? details = null)
     {
         using var requests = new SemaphoreSlim(4);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -205,11 +187,7 @@ internal static class McpAdapter
         async Task<CallToolResult> DeliverAsync<T>(RequestId id, McpRevisionRequest revision, T value, CancellationToken cancellation)
         {
             if (beginDelivery is null)
-            {
-                if (validateRevision is null || !await validateRevision(revision, cancellation).ConfigureAwait(false))
-                    return Error("NotAuthorized", "AI 授权状态无法确认。");
-                return Result(value);
-            }
+                return Error("NotAuthorized", "AI 授权状态无法确认。");
             var lease = await beginDelivery(revision, cancellation).ConfigureAwait(false);
             try
             {

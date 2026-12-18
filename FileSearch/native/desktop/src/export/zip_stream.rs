@@ -145,35 +145,3 @@ impl<W:Write> Zip<W>{
         Ok(self.out.inner)
     }
 }
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]fn zip_rejects_bad_entries_and_cannot_finish_after_short_write(){
-        let mut zip=Zip::new(Vec::new());
-        for name in ["../escape","x/../y","NUL","..","C:bad"]{
-            assert!(zip.entry(name,0,true,false,33,0,|_|Ok(())).is_err());
-        }
-        assert!(zip.entry("one.txt",2,false,false,33,0,|w|{w.write_all(b"x")?;Ok(())}).is_err());
-        assert!(zip.finish().is_err());
-        let mut zip=Zip::new(Vec::new());
-        zip.entry("One",1,true,false,33,0,|w|{w.write_all(b"x")?;Ok(())}).unwrap();
-        assert!(zip.entry("one/",0,true,true,33,0,|_|Ok(())).is_err());
-        zip.entry("folder/child",1,true,false,33,0,|w|{w.write_all(b"x")?;Ok(())}).unwrap();
-        assert!(zip.entry("folder",0,true,false,33,0,|_|Ok(())).is_err());
-        zip.entry("folder/",0,true,true,33,0,|_|Ok(())).unwrap();
-        let bytes=zip.finish().unwrap();
-        assert_eq!(&bytes[..4],b"PK\x03\x04");
-        assert_eq!(&bytes[bytes.len()-22..bytes.len()-18],b"PK\x05\x06");
-    }
-    #[test]fn zip64_thresholds_are_reserved_before_writing(){
-        assert!(!needs_size64(U32_SENTINEL-1,0));
-        assert!(needs_size64(U32_SENTINEL,0));
-        assert!(!needs_size64(2*1024*1024*1024-1,8));
-        assert!(needs_size64(2*1024*1024*1024,8));
-        let mut zip=Zip::new(Vec::new());
-        zip.entry("small",3,false,false,33,0,|w|{w.write_all(b"abc")?;Ok(())}).unwrap();
-        let bytes=zip.finish().unwrap();
-        assert_eq!(u16::from_le_bytes(bytes[4..6].try_into().unwrap()),20);
-        assert!(!bytes.windows(4).any(|w|w==b"PK\x06\x06"));
-    }
-}

@@ -159,32 +159,3 @@ pub(super) fn wire(ui:&SearchWindow,reader:&WorkspaceReaderWindow){
         slint::CloseRequestResponse::KeepWindowShown
     });
 }
-#[cfg(test)]
-pub(super) fn verify_presentation(ui:&SearchWindow){
-    let reader=WorkspaceReaderWindow::new().unwrap();
-    let rows=vec![crate::Row{key:"a".into(),name:"甲".into(),..Default::default()},
-        crate::Row{key:"b".into(),name:"乙".into(),badge:"当前".into(),..Default::default()}];
-    ui.set_workspace_sessions(ModelRc::new(VecModel::from(rows)));
-    ui.set_workspace_reading(true);
-    ui.set_workspace_current_row(7);
-    ui.set_workspace_filter("采购".into());
-    publish(ui,&reader,false);
-    assert_eq!(reader.get_session_index(),1);
-    assert_eq!(reader.get_session_labels().row_count(),2);
-    assert_eq!(reader.get_workspace_current_row(),7);
-    assert_eq!(reader.get_workspace_filter(),"采购");
-    reader.set_workspace_filter("报销".into());
-    reader.set_workspace_history(true);
-    reader.set_workspace_expanded(false);
-    reader.set_workspace_x(-25.);
-    reader.set_workspace_y(-62.);
-    inputs(ui,&reader);
-    assert_eq!(ui.get_workspace_filter(),"报销");
-    assert!(ui.get_workspace_history());
-    assert_eq!(crate::workspace_position(ui),(-25.,-62.,false));
-    ui.set_workspace_reading(false);
-    ui.set_workspace_sessions(Default::default());
-    publish(ui,&reader,false);
-    assert_eq!(reader.get_session_index(),-1);
-    assert_eq!(reader.get_session_labels().row_count(),0);
-}

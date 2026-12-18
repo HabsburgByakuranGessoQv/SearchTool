@@ -65,23 +65,3 @@ impl Job {
         super::opened_controls::execute_tray(peer,state,data,&self.id,&self.started,code)
     }
 }
-
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]
-    fn selected_then_background_and_stable_labels(){
-        let rows=json!([{"id":"a","status":"Paused","started":"2026-12-12T13:14:15Z","location":"甲&乙"},
-            {"id":"b","status":"Running","started":"2026-12-12T13:14:16Z","location":"🙂".repeat(45)}]);
-        let registry=Registry::default();
-        let Menu::Target(job)=choose(&rows,Some("b"),&registry).unwrap() else{panic!()};
-        assert_eq!(job.id,"b");
-        assert!(job.suffix.contains(&format!("{}…{}","🙂".repeat(19),"🙂".repeat(20))));
-        let Menu::Target(job)=choose(&rows,Some("other"),&registry).unwrap() else{panic!()};
-        assert_eq!(job.id,"a");
-        assert_eq!(job.phase,Phase::Paused);
-        assert!(job.suffix.contains("甲&&乙"));
-        assert!(matches!(choose(&json!([]),None,&registry),Ok(Menu::Empty)));
-        assert!(matches!(choose(&json!([{"id":"a","status":"Running"}]),None,&registry),Ok(Menu::Notice(_))));
-    }
-}

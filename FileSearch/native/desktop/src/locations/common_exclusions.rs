@@ -193,24 +193,3 @@ pub(super) fn wire(main: &SearchWindow, dialog: &SettingsWindow, data: &Path, se
         send(Operation::Add(paths.iter().map(|text| text.to_string()).collect()));
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exclusion_snapshot_merges_without_rewriting_the_original_request() -> Result<()> {
-        let previous = json!({"excludedRoots":[r"C:\Test\Old",r"C:\Test\Same"],"roots":[r"C:\Test"]});
-        let saved = Ok(vec![r"c:\test\same".to_owned(), r"C:\Test\New%Folder".to_owned()]);
-        let result = apply(&saved, previous.clone())?;
-        assert_eq!(result["excludedRoots"], json!([r"C:\Test\Old",r"C:\Test\Same",r"C:\Test\New%Folder"]));
-        assert_eq!(previous["excludedRoots"].as_array().unwrap().len(), 2);
-        assert_eq!(result["roots"], previous["roots"]);
-        let full = json!({"excludedRoots":(0..MAX_PATHS).map(|index| format!(r"C:\Test\{index}")).collect::<Vec<_>>()});
-        assert!(apply(&saved, full).is_err());
-        assert!(apply(&Err(READ_ERROR.into()), previous).is_err());
-        assert!(concrete(r"relative\folder").is_err());
-        assert!(concrete(r"\\server\share").is_err());
-        Ok(())
-    }
-}

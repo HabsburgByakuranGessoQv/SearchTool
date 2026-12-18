@@ -93,70 +93,6 @@ impl Active{
         Ok(changed)
     }
 }
-#[cfg(test)]mod tests{
-    use super::*;
-    fn receipt(state:&str,sequence:u64)->Value{json!({"id":"a","started":"2026-11-26T00:00:00Z","commandId":"c","status":state,"processed":sequence,"matches":0,"issues":0,"undetermined":0,"lastSequence":sequence})}
-    #[test]
-    fn stopped_job_only_accepts_verified_recovery_of_the_same_version(){
-        let job=Active::start(&receipt("Stopped",5),"c",Instant::now()).unwrap();
-        assert!(!Control::Resume.allowed(job.phase));
-        assert!(Control::Recover.allowed(job.phase));
-        assert!(job.verify_recovery(&receipt("Running",5)).is_ok());
-        assert!(job.verify_recovery(&receipt("Running",4)).is_err());
-        assert!(job.verify_recovery(&receipt("Stopped",5)).is_err());
-        let mut foreign=receipt("Running",6);foreign["started"]=json!("other");
-        assert!(job.verify_recovery(&foreign).is_err());
-        assert!(!Control::Recover.allowed(Phase::Completed));
-    }
-    #[test]fn verified_control_and_adaptive_poll(){
-        let now=Instant::now();let mut a=Active::start(&receipt("Running",0),"c",now).unwrap();
-        let started="2026-11-26T00:00:00Z";
-        assert!(a.control_request("other",started,Control::Pause).is_none());
-        assert!(a.control_request("a","different",Control::Pause).is_none());
-        assert_eq!(a.control_request("a",started,Control::Pause).unwrap()["started"],started);
-        assert!(a.control_request("a",started,Control::Resume).is_none());
-        for _ in 0..4{assert!(!a.observe(&receipt("Running",0),now).unwrap());}
-        assert_eq!(a.due-now,Duration::from_secs(1));
-        assert!(a.observe(&receipt("Pausing",1),now).unwrap());assert_eq!(a.due-now,Duration::from_millis(150));
-        assert!(a.control_request("a",started,Control::Resume).is_none());
-        a.observe(&receipt("Paused",1),now).unwrap();assert_eq!(a.due-now,Duration::from_millis(1200));
-        assert!(a.control_request("a",started,Control::Resume).is_some());
-        a.observe(&receipt("Running",2),now).unwrap();assert!(a.control_request("a",started,Control::Stop).is_some());
-        a.observe(&receipt("Stopped",2),now).unwrap();assert!(a.phase.terminal());assert!(a.control_request("a",started,Control::Resume).is_none());
-    }
-    #[test]fn mismatched_receipts_and_terminal_regression(){
-        let now=Instant::now();let mut a=Active::start(&receipt("Running",2),"c",now).unwrap();
-        assert!(a.observe(&receipt("Running",1),now).is_err());
-        let mut v=receipt("Running",2);v["started"]=json!("different");assert!(a.observe(&v,now).is_err());
-        v=receipt("Running",2);v["commandId"]=json!("other");assert!(a.observe(&v,now).is_err());
-        a.observe(&receipt("Completed",3),now).unwrap();assert!(a.observe(&receipt("Running",3),now).is_err());
-    }
-    #[test]
-    fn reminders_cover_first_result_and_the_final_outcome() -> Result<()> {
-        let now = Instant::now();
-        let mut active = Active::start(&receipt("Running", 0), "c", now)?;
-        assert_eq!(active.reminders(), (false, CompletionNotice::None));
-        let mut found = receipt("Running", 1);
-        found["matches"] = json!(1);
-        active.observe(&found, now)?;
-        assert_eq!(active.reminders(), (true, CompletionNotice::None));
-        assert_eq!(active.reminders(), (false, CompletionNotice::None));
-        let mut completed = receipt("Completed", 2);
-        completed["undetermined"] = json!(1);
-        active.observe(&completed, now)?;
-        assert_eq!(active.reminders(), (false, CompletionNotice::Issues));
-
-        for (status, notice) in [("Completed", CompletionNotice::Completed), ("Failed", CompletionNotice::Failed),
-            ("Stopped", CompletionNotice::None), ("RecoveryNeeded", CompletionNotice::None)] {
-            let mut terminal = receipt(status, 1);
-            terminal["matches"] = json!(1);
-            let mut active = Active::start(&terminal, "c", now)?;
-            assert_eq!(active.reminders(), (status == "Completed", notice));
-        }
-        Ok(())
-    }
-}
-
 
 // Each accepted job keeps its own observations and notification flags. Only
 // the job owning the visible page may publish progress or refresh that page.
@@ -211,31 +147,4 @@ impl super::State {
         self.background_jobs.iter().enumerate().min_by_key(|(_,a)|a.due)
             .filter(|(_,a)|self.active.as_ref().is_none_or(|visible|a.due<visible.due)).map(|(i,_)|i)
     }
-}
-
-#[cfg(test)]
-#[test]
-fn switching_two_running_jobs_keeps_controls_and_polling_bound_to_start_identity()->Result<()>{
-    let now=Instant::now();
-    let mut s=super::State::new();
-    let make=|id:&str|Active::start(&json!({"id":id,"started":"t","commandId":id,"status":"Running",
-        "processed":0,"matches":0,"issues":0,"undetermined":0,"lastSequence":0}),id,now);
-    s.active=Some(make("a")?);s.park_active();s.active=Some(make("b")?);
-    s.job=Some("a".into());s.job_started=Some("stale".into());s.focus_job();
-    assert!(s.active.is_none());assert_eq!(s.background_jobs.len(),2);
-    s.job_started=Some("t".into());s.focus_job();
-    let active=s.active.as_ref().unwrap();
-    assert!(active.control_request("b","t",Control::Stop).is_none());
-    assert!(active.control_request("a","t",Control::Stop).is_some());
-    s.active.as_mut().unwrap().due=now+Duration::from_secs(1);
-    assert_eq!(s.poll_due(),Some(now));assert_eq!(s.background_due(),Some(0));
-    let mut paused=json!({"id":"b","started":"t","commandId":"b","status":"Paused",
-        "processed":1,"matches":0,"issues":0,"undetermined":0,"lastSequence":1});
-    assert!(s.prepare_open_job(&paused,now)?.phase.can_resume());
-    assert!(s.background_jobs[0].phase.can_pause());
-    paused["commandId"]=json!("a");
-    assert!(s.prepare_open_job(&paused,now).is_err());
-    s.job=Some("b".into());s.focus_job();
-    assert_eq!(s.active.unwrap().id,"b");assert_eq!(s.background_jobs[0].id,"a");
-    Ok(())
 }

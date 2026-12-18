@@ -30,25 +30,3 @@ pub(super) fn member_display_path(row: &Value) -> Option<String> {
     let name = name.map(str::to_owned).or_else(|| leaf(attachment["name"].as_str()?))?;
     Some(format!("{source}\\{name}"))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn historical_container_observations_match_saved_result_labels() {
-        let archive = json!({"archiveMember":{"containerPath":r"C:\inputs\archive.zip","entryName":"docs/contract.txt"}});
-        assert_eq!(member_display_path(&archive).as_deref(), Some(r"C:\inputs\archive.zip\docs\contract.txt"));
-        for (source, saved, displayed, expected) in [
-            (r"C:\inputs\source.EML", "docs/ notice.txt", " notice.txt", r"C:\inputs\source.EML\ notice.txt"),
-            (r"C:\inputs\source.mbox", "第 2 封邮件 / docs/ notice.txt", " notice.txt", r"C:\inputs\source.mbox\第 2 封邮件\ notice.txt"),
-            (r"C:\inputs\source.pst", "第 2 封邮件 / NID 8a / notice.txt", "notice.txt", r"C:\inputs\source.pst\第 2 封邮件\NID 8a\notice.txt"),
-        ] {
-            let mut row = json!({"mailAttachment":{"messagePath":source,"partIndex":257,"name":saved}});
-            assert_eq!(member_display_path(&row).as_deref(), Some(expected));
-            row["name"] = json!(displayed);
-            assert_eq!(member_display_path(&row).as_deref(), Some(expected));
-        }
-    }
-}

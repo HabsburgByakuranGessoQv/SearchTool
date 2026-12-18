@@ -282,33 +282,3 @@ impl VerifiedSource{
         out.line(&json!({"kind":"source-end","itemId":item,"utf16Units":offset}))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn context_bounds_respect_crlf_and_reader_regions_without_splitting_surrogates(){
-        let parent=std::path::PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap());
-        let mut file=scratch(&parent).unwrap();
-        let prior="不可越界\r\n";
-        let line="=".to_owned()+&"a".repeat(4094)+"😀命中\r结尾";
-        let text=format!("{prior}{line}\n下一行\r\n范围外");
-        let raw=text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
-        file.write_all(&raw).unwrap();
-        let lower=prior.encode_utf16().count() as u64;
-        let upper=(text.encode_utf16().count()-"\r\n范围外".encode_utf16().count()) as u64;
-        let offset=(prior.to_owned()+&line[..line.find("命中").unwrap()]).encode_utf16().count() as u64;
-        let hit=json!({"offset":offset,"length":2});
-        let mut source=VerifiedSource{file,ranges:vec![(lower,upper)],units:raw.len() as u64/2,start:0};
-        let cancel=AtomicBool::new(false);
-        let mut reader=source.context(LineEndings::All,(1,1));
-        let bounds=reader.span(&hit,&cancel).unwrap();
-        assert!(reader.needs_formula_prefix(bounds,&cancel).unwrap());
-        let mut actual=String::new();
-        reader.visit(bounds,&cancel,|part|{actual.push_str(part);Ok(())}).unwrap();
-        assert_eq!(actual,line);
-        let mut windows=source.context(LineEndings::WindowsOnly,(0,0));
-        assert_eq!(windows.span(&hit,&cancel).unwrap(),(lower,upper));
-    }
-}

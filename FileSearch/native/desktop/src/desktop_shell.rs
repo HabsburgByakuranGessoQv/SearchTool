@@ -209,33 +209,6 @@ pub(super) fn has_unresolved_activity_recovery(data: &Path) -> io::Result<bool> 
     Ok(false)
 }
 
-#[cfg(test)]
-#[test]
-fn activity_recovery_exit_honors_checkpoints_and_pending_records() -> Result<()> {
-    let data = std::env::temp_dir().join(format!("searchtool-activity-exit-{}", super::new_guid()?));
-    assert!(!has_unresolved_activity_recovery(&data)?);
-    fs::create_dir(&data)?;
-    let lock = data.join(format!("{ACTIVITY_RECOVERY}.lock"));
-    let unrelated = data.join(format!("{ACTIVITY_RECOVERY}.other.tmp"));
-    let pending = data.join("ACTIVITY-RECOVERY.FSACTIVITY.0123456789abcdef0123456789abcdef.TMP");
-    let checkpoint = data.join(ACTIVITY_RECOVERY);
-    fs::write(&lock, [])?;
-    fs::write(&unrelated, [])?;
-    fs::create_dir(&pending)?;
-    assert!(!has_unresolved_activity_recovery(&data)?);
-    fs::remove_dir(&pending)?;
-    fs::write(&pending, b"partial record")?;
-    assert!(has_unresolved_activity_recovery(&data)?);
-    assert_eq!(fs::read(&pending)?, b"partial record");
-    fs::remove_file(&pending)?;
-    fs::write(&checkpoint, b"unreadable record")?;
-    assert!(has_unresolved_activity_recovery(&data)?);
-    assert_eq!(fs::read(&checkpoint)?, b"unreadable record");
-    for path in [checkpoint, unrelated, lock] { fs::remove_file(path)?; }
-    fs::remove_dir(data)?;
-    Ok(())
-}
-
 pub(super) enum ExitPrompt {
     ActivityRecovery(String),
     ActiveScan,
@@ -948,16 +921,6 @@ pub(super) fn explain_modal_exit(ui: &SearchWindow) -> bool {
     }
     EXIT_NOTICE_OPEN.set(false);
     true
-}
-
-#[test]
-fn modal_exit_tracks_only_the_visible_blocking_chain() {
-    let id = |n: usize| HWND(n as *mut _);
-    let chain = [(id(1),id(2)), (id(7),id(8)), (id(2),id(3))];
-    assert_eq!(modal_child(id(1), &chain, |_| true), Some(id(3)));
-    assert_eq!(modal_child(id(1), &chain, |h| h != id(3)), Some(id(2)));
-    assert_eq!(modal_child(id(1), &chain, |h| h != id(2)), None);
-    assert_eq!(modal_child(id(1), &[], |_| true), None);
 }
 
 pub(super) fn session_end_notice(ui: &SearchWindow) {

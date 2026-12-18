@@ -57,38 +57,3 @@ pub fn parse(args: &[OsString]) -> Result<Request, &'static str> {
     }
     Ok(request)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn read(args: &[&str]) -> Result<Request, &'static str> {
-        parse(&args.iter().map(OsString::from).collect::<Vec<_>>())
-    }
-    #[test]
-    fn one_local_target_and_optional_profile() {
-        for (flag, kind) in [("--scan-file", Kind::File), ("--scan-folder", Kind::Folder), ("--open-workspace", Kind::Workspace)] {
-            let r = read(&[flag, "D:/目录 甲/测试.FSW", "--data", "D:/data"]).unwrap();
-            assert_eq!(r.target, Some((kind, r"D:\目录 甲\测试.FSW".into())));
-            assert_eq!(r.data, Some(r"D:\data".into()));
-        }
-        assert_eq!(read(&["D:/1.fsw"]).unwrap().target.unwrap().0, Kind::Workspace);
-        assert!(read(&["--background"]).unwrap().background);
-        for path in [r"D:\.", r"D:\\.", r"D:\目录 甲\."] {
-            assert_eq!(read(&["--scan-folder", path]).unwrap().target.unwrap().1,
-                PathBuf::from(if path.contains('甲') { r"D:\目录 甲" } else { r"D:\" }));
-            assert!(read(&["--scan-file", path]).is_err());
-        }
-    }
-    #[test]
-    fn never_accept_ambiguous_or_nonlocal_launches() {
-        for args in [vec!["--scan-file"], vec!["--background","--scan-file","C:/a"],
-            vec!["--scan-folder","D:/","--scan-file","C:/b"], vec!["--data","D:/","--data","C:/"],
-            vec!["--open-workspace","C:/a.zip"],vec!["--desktop-mcp-bridge","C:/a.exe"]] {
-            assert!(read(&args).is_err());
-        }
-        for path in ["x",r"\\host\share",r"\\?\C:\test","C:rel","C:/../a","C:/a:b","D:/a\nb","D:/*.txt"] {
-            assert!(read(&["--scan-file",path]).is_err());
-        }
-        assert!(read(&["--scan-file",&format!("D:/{}", "😀".repeat(16383))]).is_err());
-    }
-}

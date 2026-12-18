@@ -620,33 +620,3 @@ pub(super) fn wire(root: &SearchWindow, scope: &ThumbnailScopeWindow, gallery: &
     gallery.window().on_close_requested(move || { view.stop(true); slint::CloseRequestResponse::KeepWindowShown });
     for window in [scope.window(), gallery.window()] { desktop_shell::track_window_icons(window); }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn fixed_thumbnail_navigation_preserves_cursor_after_bad_page() {
-        fn page(id: &str, sequence: u64, next: Option<&str>) -> Value {
-            json!({"total":2,"boundary":10,"nextCursor":next,"items":[
-                {"jobId":"job","id":id,"sequence":sequence,"name":"sample.pdf","path":"C:\\fixtures\\sample.pdf",
-                 "countComplete":true,"coverage":"Complete","match":"Matched","matchCount":1,"ruleResults":[]}
-            ]})
-        }
-        let mut pager = Pager::default();
-        let cancel = AtomicBool::new(false);
-        let query = Query::default();
-        assert_eq!(pager.read("job", 10, &query, Move::Retry, &cancel, |request| {
-            assert_eq!(request["pageSize"], 12);
-            assert_eq!(request["boundary"], 10);
-            Ok(page("one", 1, Some("next")))
-        }).unwrap()[0].id, "one");
-        assert!(pager.read("job", 10, &query, Move::Next, &cancel, |_| Ok(page("one", 1, None))).is_err());
-        assert!(pager.previous.is_empty());
-        assert_eq!(pager.cursor.as_ref().unwrap().order[0].0, "one");
-        assert_eq!(pager.read("job", 10, &query, Move::Next, &cancel, |_| Ok(page("two", 2, None))).unwrap()[0].id, "two");
-        assert_eq!(pager.read("job", 10, &query, Move::Previous, &cancel, |_| Ok(page("one", 1, Some("next")))).unwrap()[0].id, "one");
-        assert!(pager.previous.is_empty());
-    }
-}

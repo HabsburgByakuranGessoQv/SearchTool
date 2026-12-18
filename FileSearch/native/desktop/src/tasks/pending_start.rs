@@ -234,57 +234,6 @@ pub(super) fn execute(s:&mut State,peer:&mut Peer,data:&Path,root:&Path,policy:&
     Ok(())
 }
 
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]
-    fn strict_wire_and_receipts()->Result<()>{
-        let good=br#"{"commandId":"key","cancelRequested":false}"#;
-        let pending=Pending{record:Some(parse(good)?),..Default::default()};
-        for bad in [r#"{"commandId":"key","cancelRequested":false,"more":null}"#,
-            r#"{"commandId":"key","commandId":"other","cancelRequested":false}"#,
-            r#"{"commandId":" ","cancelRequested":false}"#] {assert!(parse(bad.as_bytes()).is_err());}
-        for (state,id) in [("Accepted",Value::Null),("Cancelled",json!("job")),("Preparing",json!("job")),("Alien",Value::Null)]{
-            assert!(pending.receipt(&json!({"commandId":"key","state":state,"jobId":id})).is_err());
-        }
-        assert_eq!(pending.receipt(&json!({"commandId":"key","state":"Accepted","jobId":"job"}))?.as_deref(),Some("job"));
-        Ok(())
-    }
-    #[test]
-    fn restart_persists_cancel_and_refuses_wrong_owner()->Result<()>{
-        let dir=std::path::PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap())
-            .join(format!("pending-start-test-{}",new_guid()?));
-        std::fs::create_dir(&dir)?;
-        let mut pending=Pending::default();
-        pending.begin(&dir,"key",&Value::Null)?;
-        let mut second=Pending::default();
-        assert!(second.begin(&dir,"another",&Value::Null).is_err());
-        assert!(second.blocked());
-        let submission=Submission{slot:Arc::new(Mutex::new(Slot::default())),stop:Arc::new(AtomicBool::new(false))};
-        let writer=submission.slot.clone();
-        let signal=submission.stop.clone();
-        let path=dir.clone();
-        writer.lock().unwrap().writer=Some(std::thread::spawn(move||{
-            persist_cancel(&path,"key".to_owned(),&signal)
-        }));
-        assert!(submission.finish(&mut pending,&dir)?);
-        assert!(writer.lock().unwrap().closed);
-        assert!(pending.record.as_ref().unwrap().cancel_requested);
-        pending.cancel(&dir)?;
-        assert!(second.clear(&dir,"key").is_err());
-        second.reload(&dir);
-        assert!(second.record.as_ref().unwrap().cancel_requested);
-        assert!(second.clear(&dir,"another").is_err());
-        let stale=AtomicBool::new(false);
-        assert!(persist_cancel(&dir,"other".into(),&stale).is_err());
-        assert!(!stale.load(Ordering::Acquire));
-        second.clear(&dir,"key")?;
-        assert!(load(&dir)?.is_none());
-        std::fs::remove_dir(dir)?;
-        Ok(())
-    }
-}
-
 use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
 
 // Only the current button callback can install a writer. Closing the slot

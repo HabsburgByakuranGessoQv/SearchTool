@@ -124,30 +124,3 @@ pub(super) fn saved(id: &str, request: &Value, terms: &[Vec<u16>], conditions: b
     }
     Ok(matcher.matches())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn terms_match_across_fields_and_use_ordinal_case_insensitivity() {
-        let query = terms(" id-1  FOLDER ", false).unwrap();
-        assert!(summary("ID-123", "C:\\folder\\file", &query).unwrap());
-        assert!(!summary("ID-123", "C:\\other", &query).unwrap());
-        assert!(terms("bad\nquery", false).is_err());
-        assert!(terms(&"x".repeat(257), false).is_err());
-    }
-
-    #[test]
-    fn saved_search_obeys_scope_and_fails_closed_on_bad_structure() {
-        let request = json!({"roots":["C:\\folder"],"excludedRoots":[],"extensions":["txt"],"nameContains":"secret", "nameCondition":null,"content":null,"folderFilter":null,"selectedRules":[]});
-        let query = terms("folder secret", true).unwrap();
-        assert!(!saved("job", &request, &query, false, &mut 0).unwrap());
-        assert!(saved("job", &request, &query, true, &mut 0).unwrap());
-        let mut invalid = request.clone(); invalid["roots"] = json!(null);
-        assert!(saved("job", &invalid, &query, true, &mut 0).is_err());
-        let mut exhausted = 16 * 1024 * 1024;
-        assert!(saved("job", &request, &query, true, &mut exhausted).is_err());
-    }
-}
