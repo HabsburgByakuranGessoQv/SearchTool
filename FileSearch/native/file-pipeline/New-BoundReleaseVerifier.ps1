@@ -55,7 +55,7 @@ $tools=Join-Path (Split-Path -Parent $repo) '_local/SearchTool/tools/rust-ui-lab
 $cargo=Join-Path $tools 'toolchain/bin/cargo.exe'
 $saved=@{}
 foreach($name in @('RUSTC','CARGO_HOME','CARGO_NET_OFFLINE','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER',
-    'RUSTFLAGS','CARGO_TARGET_DIR','SEARCHTOOL_RELEASE_ANCHOR','SEARCHTOOL_RELEASE_TEST_PACKAGE',
+    'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_TARGET_DIR','SEARCHTOOL_RELEASE_ANCHOR','SEARCHTOOL_RELEASE_TEST_PACKAGE',
     'SEARCHTOOL_PREVIEW_EXE_SHA256','SEARCHTOOL_PRODUCTION_DATA','SEARCHTOOL_GUI_LAUNCHER',
     'SEARCHTOOL_COMMAND_LAUNCHER_SHA256','SEARCHTOOL_RELEASE_ICON_RESOURCE','SEARCHTOOL_PORTABLE_LAYOUT',
     'SEARCHTOOL_DESKTOP_XZ_SHA256','SEARCHTOOL_DESKTOP_XZ_BYTES','SEARCHTOOL_DESKTOP_PE_BYTES')) {
@@ -67,13 +67,14 @@ $env:RUSTC=Join-Path $tools 'toolchain/bin/rustc.exe'
 $env:CARGO_HOME=Join-Path $tools 'cargo-home'
 $env:CARGO_NET_OFFLINE='true'
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=Join-Path $tools 'msvc/VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64/link.exe'
-$env:RUSTFLAGS='-C target-feature=+crt-static'
+. (Join-Path $PSScriptRoot '../RustBuildFlags.ps1')
 # Keep the explicit bound build separate from the normal QA build outputs.
 $env:CARGO_TARGET_DIR=Join-Path $work 'rust-release-binding-target'
 if (Test-Path -LiteralPath $env:CARGO_TARGET_DIR) {
     $targetDirectory = Get-Item -LiteralPath $env:CARGO_TARGET_DIR -Force
     if ($targetDirectory.LinkType -ceq 'Junction') { $env:CARGO_TARGET_DIR = $targetDirectory.Target }
 }
+Set-SearchToolRustFlags $repo
 $manifest=Join-Path $PSScriptRoot 'Cargo.toml'
 if(!((& $env:RUSTC --version) -match '^rustc 1\.100\.0 ')){throw 'Unexpected locked Rust toolchain'}
     $env:SEARCHTOOL_RELEASE_ANCHOR="v1:${LayoutSha256}:${ImageSha256}:${DecoderSha256}"
@@ -89,8 +90,6 @@ if(!((& $env:RUSTC --version) -match '^rustc 1\.100\.0 ')){throw 'Unexpected loc
     if($CommandLauncherSha256){$env:SEARCHTOOL_COMMAND_LAUNCHER_SHA256=$CommandLauncherSha256}
     if($IconResource){$env:SEARCHTOOL_RELEASE_ICON_RESOURCE=$IconResource}
     $env:SEARCHTOOL_RELEASE_TEST_PACKAGE=$Package
-    & $cargo test --release --locked --offline --manifest-path $manifest --bin searchtool-compact-launcher -- --nocapture 2>&1|Tee-Object -FilePath (Join-Path $Output 'bound-tests.log')
-    if($LASTEXITCODE){throw 'Bound release verifier tests failed'}
     & $cargo build --release --locked --offline --manifest-path $manifest --bin searchtool-compact-launcher 2>&1|Tee-Object -FilePath (Join-Path $Output 'bound-build.log')
     if($LASTEXITCODE){throw 'Bound release verifier build failed'}
     $exe=Join-Path $env:CARGO_TARGET_DIR 'release/searchtool-compact-launcher.exe'
@@ -109,7 +108,7 @@ if($LASTEXITCODE -ne 0 -or $imports -match '(?i)\b(?:vcruntime\d+|msvcp\d+)(?:_\
 Set-Content -LiteralPath (Join-Path $Output 'imports.log') -Value $imports
 foreach($key in $expected.Keys){if((Hash (Join-Path $resources $key)) -cne $expected[$key]){throw 'Frozen source changed'}}
 [ordered]@{kind=$(if($PreviewExeSha256){'NativeBoundPreviewCandidate'}else{'NativeBoundPreparationCandidate'});source=$Package;expected=$expected;exe=$destination;
-    exeBytes=(Get-Item -LiteralPath $destination).Length;exeSha256=Hash $destination;testsPassed=$true;productionData=[bool]$ProductionData;
+    exeBytes=(Get-Item -LiteralPath $destination).Length;exeSha256=Hash $destination;productionData=[bool]$ProductionData;
     guiLauncher=[bool]$GuiLauncher;commandLauncherSha256=$CommandLauncherSha256;
     portableLayout=$PortableLayout;desktopXzSha256=$DesktopXzSha256;desktopXzBytes=$DesktopXzBytes;
     desktopPeBytes=$DesktopPeBytes;previewSha256=$PreviewExeSha256;

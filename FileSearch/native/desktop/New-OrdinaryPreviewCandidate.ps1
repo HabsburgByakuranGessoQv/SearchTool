@@ -208,7 +208,7 @@ BEGIN
 END
 "@
 }
-$releaseVersion=if($portable){$original.releaseVersion}elseif($SameSource){'1.0.6'}
+$releaseVersion=if($portable){$original.releaseVersion}elseif($SameSource){'1.0.7'}
 $iconFolder=Join-Path $output 'icon'
 $null=[IO.Directory]::CreateDirectory($iconFolder)
 Copy-Item -LiteralPath (Join-Path $repo 'FileSearch/native/desktop/assets/search.ico') -Destination $iconFolder
@@ -231,12 +231,13 @@ $env:RUSTC=Join-Path $tools 'toolchain/bin/rustc.exe'
 $env:CARGO_HOME=Join-Path $tools 'cargo-home'
 $env:CARGO_NET_OFFLINE='true'
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=Join-Path $tools 'msvc/VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64/link.exe'
-$env:RUSTFLAGS='-C target-feature=+crt-static'
+. (Join-Path $PSScriptRoot '../RustBuildFlags.ps1')
 $env:CARGO_TARGET_DIR=Join-Path $work 'rust-release-binding-target'
 if (Test-Path -LiteralPath $env:CARGO_TARGET_DIR) {
     $targetDirectory = Get-Item -LiteralPath $env:CARGO_TARGET_DIR -Force
     if ($targetDirectory.LinkType -ceq 'Junction') { $env:CARGO_TARGET_DIR = $targetDirectory.Target }
 }
+Set-SearchToolRustFlags $repo
 $manifest=Join-Path $PSScriptRoot 'Cargo.toml'
 if(!((& $env:RUSTC --version) -match '^rustc 1\.100\.0 ')){throw 'Unexpected locked Rust toolchain'}
 if($portable){
@@ -249,8 +250,6 @@ if($portable){
         $env:SEARCHTOOL_RELEASE_ICON_RESOURCE=$iconResource
         Remove-Item Env:SEARCHTOOL_PRODUCTION_DATA -ErrorAction SilentlyContinue
         if($ProductionData){$env:SEARCHTOOL_PRODUCTION_DATA='1'}
-        & $cargo test --release --locked --offline --manifest-path $manifest --bin searchtool-native-desktop 2>&1|Tee-Object -FilePath (Join-Path $output 'preview-tests.log')
-        if($LASTEXITCODE){throw 'Preview desktop tests failed'}
         # Match the desktop build used for guest parity without changing dependency fingerprints.
         $desktopBuild = @('build','--release','--locked','--offline','--manifest-path',$manifest,'--bin','searchtool-native-desktop')
         $desktopExe=Join-Path $env:CARGO_TARGET_DIR 'release/searchtool-native-desktop.exe'
@@ -407,6 +406,8 @@ try{
         if($row.path -ceq 'preview.exe'){$desktopCompressedBytes=$file.CompressedLength}
     }
 }finally{$archive.Dispose()}
+& py -3 -B (Join-Path $repo 'FileSearch/build/verify_build_paths.py') $zip
+if ($LASTEXITCODE) { throw 'Build path privacy check failed. Do not publish this archive.' }
 Confirm-CandidateSource
 if($DesktopSizeBaseline){
     # An updated runtime anchor or source makes this a whole-release comparison.

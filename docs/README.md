@@ -45,3 +45,11 @@ pwsh -NoProfile -File .\FileSearch\native\desktop\New-OrdinaryPreviewCandidate.p
 ```
 
 单独编译的桌面 EXE 缺少正式运行时绑定。分发时使用完整 ZIP，解压到新目录后运行 `SearchTool.exe`。采用压缩桌面资源的布局还需要经过校验的同源包、桌面资源及其摘要记录，参数见 [PortableLayout.ps1](../FileSearch/native/desktop/PortableLayout.ps1) 和[封装入口](../FileSearch/native/desktop/New-OrdinaryPreviewCandidate.ps1)。依赖声明改变后需重新生成同源包。
+
+## 发布路径检查
+
+使用上面的构建脚本编译。Rust 将源码、依赖、工具链和生成目录映射为固定前缀，.NET Release 构建关闭调试符号并映射路径。打包脚本会展开实际 ZIP 中的桌面和运行时镜像，检查本机目录和 SearchTool 程序中的源码路径。检查失败时禁止发布。第三方组件保留原始签名和许可。
+
+~~~powershell
+py -3 -B FileSearch/build/verify_build_paths.py $zipPath
+~~~

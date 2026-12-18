@@ -11,9 +11,10 @@ $env:CARGO_NET_OFFLINE='true'
 Remove-Item Env:SEARCHTOOL_RELEASE_ANCHOR -ErrorAction SilentlyContinue
 Remove-Item Env:SEARCHTOOL_PREVIEW_RUNTIME,Env:SEARCHTOOL_PREVIEW_EXE_SHA256 -ErrorAction SilentlyContinue
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=Join-Path $tools 'msvc/VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64/link.exe'
-$env:RUSTFLAGS='-C target-feature=+crt-static'
+. (Join-Path $PSScriptRoot 'RustBuildFlags.ps1')
 # Share the release cache outside the source tree.
 $env:CARGO_TARGET_DIR=Join-Path (Split-Path -Parent $repo) '_local/SearchTool/build/rust-release-binding-target'
+Set-SearchToolRustFlags $repo
 foreach($p in $cargo,$env:RUSTC,$env:CARGO_HOME,$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER){if(!(Test-Path -LiteralPath $p)){throw ('Locked tool input missing: '+$p)}}
 if(!((& $env:RUSTC --version) -match '^rustc 1\.100\.0 ')){throw 'Unexpected locked Rust toolchain'}
 $projects=@(if($Component -in 'literal','all'){'literal-core'};if($Component -in 'desktop','all'){'desktop'};if($Component -in 'files','all'){'file-pipeline'})
