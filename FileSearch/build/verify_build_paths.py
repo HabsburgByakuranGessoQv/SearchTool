@@ -37,11 +37,20 @@ def verify(archive):
         managed = leaf.startswith("search.") and leaf.endswith(".dll")
         if managed or leaf in ("searchtool.exe", "preview.exe", "desktop.xz",
                                "search.cli.exe", "search.mcp.exe"):
-            for text in (lower, lower.replace(b"\0", b"")):
-                if (b"/users/" in text or b"\\users\\" in text or
-                        (managed and re.search(rb"[a-z]:[\\/][^\0\r\n]{1,450}\.pdb\b", text)) or
-                        re.search(rb"[a-z]:[\\/][^\0\r\n:*?<>|]{1,450}\.(?:rs|cs)\b", text)):
+            if any(marker in lower for marker in (b"/users/", b"\\users\\",
+                    "/users/".encode("utf-16le"), "\\users\\".encode("utf-16le"))):
+                bad.add(name)
+            # Keep string boundaries. A URL scheme followed by // is not a drive.
+            extensions = rb"(?:rs|cs|pdb)" if managed else rb"(?:rs|cs)"
+            path = re.compile(rb"[a-z]:[\\/](?![\\/])[^\x00-\x1f:*?<>|]+\." + extensions + rb"\b")
+            if path.search(lower):
+                bad.add(name)
+            # Decode only possible UTF-16 paths. Removing NULs joins unrelated strings.
+            for drive in re.finditer(rb"[a-z]\0:\0[\\/]\0", lower):
+                text = lower[drive.start():drive.start() + 920].decode("utf-16le", "replace")
+                if path.match(text.encode("utf-8")):
                     bad.add(name)
+                    break
 
     with ZipFile(archive) as z:
         portable = "Resources/layout.json" in z.namelist()
